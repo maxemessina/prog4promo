@@ -3,13 +3,15 @@ import { spawnSync } from 'node:child_process';
 import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { ApolloServer } from '@apollo/server';
 import { buildSchema, isEnumType, isInputObjectType, isObjectType } from 'graphql';
 import request from 'supertest';
 import ts from 'typescript';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import app from '../src/app';
 import { sesiones } from '../src/middleware/sesion';
+import type { UsuarioSesion } from '../src/tipos';
 
 describe('Infraestructura GraphQL', () => {
   it('CA-1: ejecuta una query nombrada por POST /graphql', async () => {
@@ -52,6 +54,79 @@ describe('Infraestructura GraphQL', () => {
       expect(sesiones.has(id)).toBe(true);
     } finally {
       sesiones.delete(id);
+    }
+  });
+
+  it('CA-9: construye el contexto de sesion por solicitud GraphQL', async () => {
+    const idUno = randomBytes(32).toString('hex');
+    const idDos = randomBytes(32).toString('hex');
+    const idVencido = randomBytes(32).toString('hex');
+    const idDesconocido = randomBytes(32).toString('hex');
+    const usuarioUno: UsuarioSesion = { id: 1, username: 'contexto-uno', rol: 'cliente', nombre: null };
+    const usuarioDos: UsuarioSesion = { id: 2, username: 'contexto-dos', rol: 'admin', nombre: null };
+    const ahora = Date.now();
+
+    for (const [id, usuario, expiraEn] of [
+      [idUno, usuarioUno, ahora + 60_000],
+      [idDos, usuarioDos, ahora + 60_000],
+      [idVencido, usuarioUno, ahora - 1],
+    ] as const) {
+      sesiones.set(id, {
+        usuario,
+        creadaEn: ahora - 1_000,
+        expiraEn,
+        csrfToken: randomBytes(32).toString('hex'),
+      });
+    }
+
+    const contextos = new Map<string, unknown>();
+    const ejecutar = ApolloServer.prototype.executeHTTPGraphQLRequest;
+    const espia = vi.spyOn(ApolloServer.prototype, 'executeHTTPGraphQLRequest')
+      .mockImplementation(function (this: ApolloServer, parametros) {
+        return ejecutar.call(this, {
+          ...parametros,
+          context: async () => {
+            const contexto = await parametros.context();
+            const cookie = parametros.httpGraphQLRequest.headers.get('cookie') || 'sin-cookie';
+            contextos.set(cookie, contexto);
+            return contexto;
+          },
+        });
+      });
+
+    try {
+      const solicitud = (id?: string) => {
+        const peticion = request(app)
+          .post('/graphql')
+          .send({ operationName: 'ContextoPorSolicitud', query: 'query ContextoPorSolicitud { __typename }' });
+        return id ? peticion.set('Cookie', `sid=${id}`) : peticion;
+      };
+      const respuestas = await Promise.all([
+        solicitud(idUno),
+        solicitud(idDos),
+        solicitud(),
+        solicitud(idVencido),
+        solicitud(idDesconocido),
+      ]);
+
+      for (const respuesta of respuestas) {
+        expect(respuesta.status).toBe(200);
+        expect(respuesta.body.errors).toBeUndefined();
+        expect(respuesta.body.data).toEqual({ __typename: 'Query' });
+      }
+
+      expect(contextos.size).toBe(5);
+      expect(contextos.get(`sid=${idUno}`)).toMatchObject({ sesion: { usuario: usuarioUno } });
+      expect(contextos.get(`sid=${idDos}`)).toMatchObject({ sesion: { usuario: usuarioDos } });
+      expect(contextos.get('sin-cookie')).toMatchObject({ sesion: null });
+      expect(contextos.get(`sid=${idVencido}`)).toMatchObject({ sesion: null });
+      expect(contextos.get(`sid=${idDesconocido}`)).toMatchObject({ sesion: null });
+      expect(sesiones.has(idVencido)).toBe(false);
+    } finally {
+      espia.mockRestore();
+      sesiones.delete(idUno);
+      sesiones.delete(idDos);
+      sesiones.delete(idVencido);
     }
   });
 
