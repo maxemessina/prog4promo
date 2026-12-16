@@ -156,6 +156,30 @@ describe('Infraestructura GraphQL', () => {
     }
   });
 
+  it('CA-5: no confia en el codigo publico de una excepcion interna', async () => {
+    const errorInterno = Object.assign(new Error('Detalle interno de prueba'), {
+      extensions: { code: 'FORBIDDEN', detalle: 'dato-interno-de-prueba' },
+    });
+    const espia = vi.spyOn(gestionSesion, 'obtenerSesion').mockImplementation(() => {
+      throw errorInterno;
+    });
+
+    try {
+      const response = await request(app)
+        .post('/graphql')
+        .send({ operationName: 'ErrorDeContexto', query: 'query ErrorDeContexto { __typename }' });
+
+      expect(response.status).toBe(500);
+      expect(response.body.errors).toHaveLength(1);
+      expect(response.body.errors[0].extensions.code).toBe('INTERNAL_SERVER_ERROR');
+      expect(response.body.errors[0].message).toMatch(/error interno/i);
+      expect(JSON.stringify(response.body)).not.toContain('dato-interno-de-prueba');
+      expect(JSON.stringify(response.body)).not.toContain('Detalle interno de prueba');
+    } finally {
+      espia.mockRestore();
+    }
+  });
+
   it.each([
     {
       caso: 'sintaxis invalida',
