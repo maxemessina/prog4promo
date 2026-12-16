@@ -5,8 +5,9 @@
 La base actual tiene Express y PostgreSQL; el catalogo calcula precios con
 `calcularPrecio`. `pedidos.mesa` es texto, no existe tabla de mesas, el estado
 inicial actual es `abierto` y el servicio exige `cliente` y `mesa`. Esos
-detalles NO cumplen directamente el nuevo contrato. Las specs son borradores y
-ninguna de las decisiones siguientes autoriza a implementar antes del PR.
+detalles NO cumplen directamente el nuevo contrato. El contrato de referencia
+del scaffold fue aprobado por el equipo; las demas specs y decisiones pendientes
+requieren su propia revision antes de implementarse.
 
 ## Goals / Non-Goals
 

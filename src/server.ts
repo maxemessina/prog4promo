@@ -1,8 +1,11 @@
 import app from './app';
 import config from './config';
+import { iniciarGraphql } from './graphql/endpoint';
 import { inicializarBase } from './inicializar';
 
 export async function arrancar(): Promise<void> {
+  await iniciarGraphql();
+
   try {
     await inicializarBase();
     console.log('[origen] datos iniciales verificados en la base de datos');
@@ -19,4 +22,7 @@ export async function arrancar(): Promise<void> {
   });
 }
 
-arrancar();
+void arrancar().catch((err: unknown) => {
+  console.error('[origen] no se pudo iniciar el servidor:', err);
+  process.exitCode = 1;
+});

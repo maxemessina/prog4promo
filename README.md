@@ -12,7 +12,7 @@ que los alumnos tienen que encontrar, observar, explicar y corregir.
 
 ## TP final: especificaciones y TDD
 
-La herramienta SDD elegida es **OpenSpec**. Los borradores del TP final viven
+La herramienta SDD elegida es **OpenSpec**. Las specs del TP final viven
 en [`openspec/changes/`](openspec/changes/); las reglas para agentes y equipo
 estan en [`AGENTS.md`](AGENTS.md). Una spec debe ser revisada y aprobada por
 otro integrante en un PR antes de implementar su funcionalidad.
@@ -30,8 +30,13 @@ $env:OPENSPEC_TELEMETRY = '0'
 npm exec --yes --package '@fission-ai/openspec@2.4.1' -- openspec status --change especificar-migracion-graphql
 ```
 
-La documentacion del TP4 de abajo describe la base existente; GraphQL todavia
-no esta implementado por el trabajo de especificacion.
+El scaffold inicial de `POST /graphql` publica el SDL acordado y permite
+consultar `__typename`. Las operaciones funcionales aun no estan implementadas
+y responden con error; tampoco estan completos los controles de seguridad
+especificos de GraphQL. No usar este scaffold en produccion.
+
+Para verificar la infraestructura inicial: `npm run test:graphql:infra`.
+La documentacion del TP4 de abajo describe la base REST existente.
 
 ---
 
@@ -82,7 +87,7 @@ Hay **dos baterías**, y conviene entender la diferencia:
 |---|---|---|---|
 | `npm test` | **Funcional**: el negocio (catálogo, pedidos, login, reportes) | ✔ en verde | ✔ en verde |
 | `npm run test:seguridad` | **Seguridad**: comprueba que las fallas estén corregidas | ✘ en rojo | ✔ en verde |
-| `npm run test:todo` | Las dos juntas | — | — |
+| `npm run test:todo` | Las dos baterías y la infraestructura GraphQL | — | — |
 
 ```bash
 docker compose exec app npm test              # tests funcionales

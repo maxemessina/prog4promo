@@ -11,13 +11,14 @@
     "test": "node --import tsx --test --test-concurrency=1 tests/productos.test.ts tests/pedidos.test.ts tests/auth.test.ts tests/reportes.test.ts",
     "test:graphql:infra": "vitest run tests/graphql-infra.test.ts",
     "test:seguridad": "node --import tsx --test --test-concurrency=1 tests/seguridad.test.ts tests/seguridad-login.test.ts tests/seguridad-fuerza-bruta.test.ts",
-    "test:todo": "node --import tsx --test --test-concurrency=1 \"tests/*.test.ts\"",
+    "test:todo": "npm test && npm run test:seguridad && npm run test:graphql:infra",
     "check:security": "node --import tsx scripts/check-security.ts"
   },
   "engines": {
     "node": ">=20"
   },
   "dependencies": {
+    "@apollo/server": "4.13.0",
     "bcryptjs": "^2.4.3",
     "ci": "^2.3.0",
     "express": "^4.19.2",

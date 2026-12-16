@@ -3,6 +3,7 @@ import express from 'express';
 import helmet from 'helmet';
 
 import config from './config';
+import { endpointGraphql } from './graphql/endpoint';
 import { rutaNoEncontrada, manejadorErrores } from './middleware/errores';
 import { entregarTokenCsrf } from './middleware/sesion';
 import authRoutes from './routes/auth.routes';
@@ -39,6 +40,8 @@ app.use('/uploads', express.static(config.uploadsDir));
 app.use(express.static(path.join(__dirname, 'public')));
 
 // --- API --------------------------------------------------------------------
+app.post('/graphql', endpointGraphql);
+
 app.get('/api/csrf-token', entregarTokenCsrf);
 
 app.get('/api/salud', (req, res) => {

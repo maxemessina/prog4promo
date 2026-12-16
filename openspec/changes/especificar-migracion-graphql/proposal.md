@@ -44,5 +44,6 @@ Ninguna: no hay specs OpenSpec anteriores en este repositorio.
 ## Impact
 
 El trabajo futuro afectara SDL, Express, servicios, sesiones, cliente web,
-pruebas, documentacion y dependencias. Esta propuesta no implementa cambios:
-los artefactos estan pendientes de revision y aprobacion del grupo.
+pruebas, documentacion y dependencias. El equipo aprobo el contrato de
+referencia del scaffold; las demas specs y decisiones pendientes requieren
+revision y aprobacion antes de implementarse.
