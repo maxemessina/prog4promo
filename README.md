@@ -10,6 +10,29 @@ El proyecto **funciona**: la web anda, la API responde, los pedidos se calculan
 y los tests pasan. Sobre esa base hay **fallas de seguridad reales** (OWASP Top 10)
 que los alumnos tienen que encontrar, observar, explicar y corregir.
 
+## TP final: especificaciones y TDD
+
+La herramienta SDD elegida es **OpenSpec**. Los borradores del TP final viven
+en [`openspec/changes/`](openspec/changes/); las reglas para agentes y equipo
+estan en [`AGENTS.md`](AGENTS.md). Una spec debe ser revisada y aprobada por
+otro integrante en un PR antes de implementar su funcionalidad.
+
+Por cada criterio de aceptacion: spec aprobada → test rojo (commit separado) →
+implementacion verde (otro commit) → refactor opcional. Los nombres de tests
+identifican el CA y no se cambian expectativas para forzar el verde. Cada
+funcionalidad se integra mediante una rama y un PR revisado.
+
+Para consultar OpenSpec 2.4.1 sin instalarlo globalmente, con Node.js 22.20
+o superior:
+
+```powershell
+$env:OPENSPEC_TELEMETRY = '0'
+npm exec --yes --package '@fission-ai/openspec@2.4.1' -- openspec status --change especificar-migracion-graphql
+```
+
+La documentacion del TP4 de abajo describe la base existente; GraphQL todavia
+no esta implementado por el trabajo de especificacion.
+
 ---
 
 ## 1. Levantar el proyecto
