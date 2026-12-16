@@ -1,10 +1,11 @@
 import { randomBytes } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, cpSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { buildSchema, isEnumType, isInputObjectType, isObjectType } from 'graphql';
 import request from 'supertest';
+import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
 import app from '../src/app';
@@ -157,6 +158,50 @@ export const resolvers: Resolvers = {
 };
 `);
       ejecutar('typecheck');
+    } finally {
+      if (existsSync(dependencias)) unlinkSync(dependencias);
+      rmSync(temporal, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  it('CA-7: los tipos de resolvers regenerados no contienen any explicitos', () => {
+    const root = process.cwd();
+    const temporal = mkdtempSync(path.join(os.tmpdir(), 'graphql-sin-any-'));
+    const dependencias = path.join(temporal, 'node_modules');
+
+    try {
+      mkdirSync(path.join(temporal, 'src', 'graphql'), { recursive: true });
+      cpSync(path.join(root, 'package.json'), path.join(temporal, 'package.json'));
+      cpSync(path.join(root, 'tsconfig.json'), path.join(temporal, 'tsconfig.json'));
+      cpSync(path.join(root, 'codegen.yml'), path.join(temporal, 'codegen.yml'));
+      cpSync(path.join(root, 'scripts'), path.join(temporal, 'scripts'), { recursive: true });
+      cpSync(
+        path.join(root, 'src', 'graphql', 'schema.graphql'),
+        path.join(temporal, 'src', 'graphql', 'schema.graphql'),
+      );
+      symlinkSync(path.join(root, 'node_modules'), dependencias, 'junction');
+
+      const resultado = spawnSync('npm run codegen', {
+        cwd: temporal,
+        encoding: 'utf8',
+        shell: true,
+        timeout: 60_000,
+      });
+      expect(resultado.error, 'No se pudo ejecutar npm run codegen').toBeUndefined();
+      expect(resultado.status, `${resultado.stdout}\n${resultado.stderr}`).toBe(0);
+
+      const generado = path.join(temporal, 'src', 'graphql', 'generated', 'resolvers-types.ts');
+      const fuente = ts.createSourceFile(generado, readFileSync(generado, 'utf8'), ts.ScriptTarget.Latest, true);
+      const lineas: number[] = [];
+      const revisar = (nodo: ts.Node): void => {
+        if (nodo.kind === ts.SyntaxKind.AnyKeyword) {
+          lineas.push(fuente.getLineAndCharacterOfPosition(nodo.getStart(fuente)).line + 1);
+        }
+        ts.forEachChild(nodo, revisar);
+      };
+      revisar(fuente);
+
+      expect(lineas, 'Los tipos regenerados no deben contener any').toEqual([]);
     } finally {
       if (existsSync(dependencias)) unlinkSync(dependencias);
       rmSync(temporal, { recursive: true, force: true });
