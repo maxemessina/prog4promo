@@ -11,6 +11,18 @@ const codigosPublicos = new Set<string>([
 
 export function formatearError(error: GraphQLFormattedError): GraphQLFormattedError {
   const codigo = error.extensions?.code;
+  if (
+    codigo === ApolloServerErrorCode.GRAPHQL_PARSE_FAILED ||
+    codigo === ApolloServerErrorCode.GRAPHQL_VALIDATION_FAILED ||
+    (codigo === ApolloServerErrorCode.BAD_USER_INPUT && !error.path)
+  ) {
+    return {
+      message: 'La consulta o sus datos son invalidos',
+      locations: error.locations,
+      extensions: { code: ApolloServerErrorCode.BAD_USER_INPUT },
+    };
+  }
+
   if (typeof codigo === 'string' && codigosPublicos.has(codigo)) {
     return error;
   }

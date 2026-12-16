@@ -42,6 +42,8 @@ Cada solicitud usa la sesion vigente del TP4 en su propio contexto; sin una
 sesion valida, el contexto contiene `sesion: null`.
 Los errores internos de GraphQL devuelven un mensaje generico y se registran
 sin detalles sensibles; los controles de seguridad restantes siguen pendientes.
+La sintaxis, validacion y variables invalidas de GraphQL responden con
+`BAD_USER_INPUT` y un mensaje en castellano.
 
 Al modificar el SDL, ejecutar `npm run codegen` para regenerar los tipos de
 resolvers en `src/graphql/generated/resolvers-types.ts`; no editar ese archivo
