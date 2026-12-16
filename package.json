@@ -9,6 +9,7 @@
     "dev": "node --import tsx --watch src/server.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test --test-concurrency=1 tests/productos.test.ts tests/pedidos.test.ts tests/auth.test.ts tests/reportes.test.ts",
+    "test:graphql:infra": "vitest run tests/graphql-infra.test.ts",
     "test:seguridad": "node --import tsx --test --test-concurrency=1 tests/seguridad.test.ts tests/seguridad-login.test.ts tests/seguridad-fuerza-bruta.test.ts",
     "test:todo": "node --import tsx --test --test-concurrency=1 \"tests/*.test.ts\"",
     "check:security": "node --import tsx scripts/check-security.ts"
@@ -21,6 +22,7 @@
     "ci": "^2.3.0",
     "express": "^4.19.2",
     "express-rate-limit": "^7.4.0",
+    "graphql": "16.15.0",
     "helmet": "^7.1.0",
     "pg": "^8.12.0",
     "tsx": "^4.19.2"
@@ -32,6 +34,7 @@
     "@types/pg": "^8.11.10",
     "@types/supertest": "^6.0.2",
     "supertest": "^7.0.0",
-    "typescript": "^5.7.2"
+    "typescript": "^5.7.2",
+    "vitest": "3.2.4"
   }
 }
