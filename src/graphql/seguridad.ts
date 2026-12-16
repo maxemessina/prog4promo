@@ -1,5 +1,6 @@
 import { ApolloServerErrorCode } from '@apollo/server/errors';
-import type { GraphQLFormattedError } from 'graphql';
+import { GraphQLError, type GraphQLFormattedError } from 'graphql';
+import { GraphQLError as GraphQLErrorCjs } from 'graphql/error/GraphQLError.js';
 
 const codigosPublicos = new Set<string>([
   ...Object.values(ApolloServerErrorCode).filter((codigo) => codigo !== ApolloServerErrorCode.INTERNAL_SERVER_ERROR),
@@ -9,12 +10,24 @@ const codigosPublicos = new Set<string>([
   'TOO_MANY_REQUESTS',
 ]);
 
-export function formatearError(error: GraphQLFormattedError): GraphQLFormattedError {
+// Apollo usa GraphQL CJS; Vitest tambien puede cargar su version ESM.
+function esErrorGraphql(error: unknown): error is GraphQLError {
+  return error instanceof GraphQLError || error instanceof GraphQLErrorCjs;
+}
+
+export function formatearError(error: GraphQLFormattedError, original: unknown): GraphQLFormattedError {
   const codigo = error.extensions?.code;
+  while (esErrorGraphql(original) && original.originalError) {
+    original = original.originalError;
+  }
+
   if (
-    codigo === ApolloServerErrorCode.GRAPHQL_PARSE_FAILED ||
-    codigo === ApolloServerErrorCode.GRAPHQL_VALIDATION_FAILED ||
-    (codigo === ApolloServerErrorCode.BAD_USER_INPUT && !error.path)
+    esErrorGraphql(original) &&
+    (
+      codigo === ApolloServerErrorCode.GRAPHQL_PARSE_FAILED ||
+      codigo === ApolloServerErrorCode.GRAPHQL_VALIDATION_FAILED ||
+      (codigo === ApolloServerErrorCode.BAD_USER_INPUT && !error.path)
+    )
   ) {
     return {
       message: 'La consulta o sus datos son invalidos',
@@ -23,7 +36,7 @@ export function formatearError(error: GraphQLFormattedError): GraphQLFormattedEr
     };
   }
 
-  if (typeof codigo === 'string' && codigosPublicos.has(codigo)) {
+  if (esErrorGraphql(original) && typeof codigo === 'string' && codigosPublicos.has(codigo)) {
     return error;
   }
 

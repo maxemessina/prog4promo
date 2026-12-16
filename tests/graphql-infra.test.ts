@@ -4,12 +4,13 @@ import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSyn
 import os from 'node:os';
 import path from 'node:path';
 import { ApolloServer } from '@apollo/server';
-import { buildSchema, isEnumType, isInputObjectType, isObjectType } from 'graphql';
+import { GraphQLError, buildSchema, isEnumType, isInputObjectType, isObjectType } from 'graphql';
 import request from 'supertest';
 import ts from 'typescript';
 import { describe, expect, it, vi } from 'vitest';
 
 import app from '../src/app';
+import { formatearError } from '../src/graphql/seguridad';
 import * as gestionSesion from '../src/middleware/sesion';
 import { sesiones } from '../src/middleware/sesion';
 import type { UsuarioSesion } from '../src/tipos';
@@ -177,6 +178,47 @@ describe('Infraestructura GraphQL', () => {
       expect(JSON.stringify(response.body)).not.toContain('Detalle interno de prueba');
     } finally {
       espia.mockRestore();
+    }
+  });
+
+  it('CA-5: distingue errores esperados de excepciones internas en resolvers', async () => {
+    const server = new ApolloServer({
+      typeDefs: 'type Query { esperado: String, interno: String }',
+      resolvers: {
+        Query: {
+          esperado: () => {
+            throw new GraphQLError('Acceso denegado', { extensions: { code: 'FORBIDDEN' } });
+          },
+          interno: () => {
+            throw Object.assign(new Error('Detalle interno de prueba'), {
+              extensions: { code: 'FORBIDDEN', detalle: 'dato-interno-de-prueba' },
+            });
+          },
+        },
+      },
+      formatError: formatearError,
+      includeStacktraceInErrorResponses: false,
+    });
+
+    try {
+      const { body } = await server.executeOperation({ query: '{ esperado interno }' });
+      if (body.kind !== 'single') throw new Error('Se esperaba una respuesta unica');
+      const errores = body.singleResult.errors;
+      expect(errores).toHaveLength(2);
+      expect(errores?.[0]).toMatchObject({
+        message: 'Acceso denegado',
+        path: ['esperado'],
+        extensions: { code: 'FORBIDDEN' },
+      });
+      expect(errores?.[1]).toMatchObject({
+        message: expect.stringMatching(/error interno/i),
+        path: ['interno'],
+        extensions: { code: 'INTERNAL_SERVER_ERROR' },
+      });
+      expect(JSON.stringify(errores?.[1])).not.toContain('dato-interno-de-prueba');
+      expect(JSON.stringify(errores?.[1])).not.toContain('Detalle interno de prueba');
+    } finally {
+      await server.stop();
     }
   });
 
