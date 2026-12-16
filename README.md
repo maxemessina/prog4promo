@@ -30,6 +30,10 @@ $env:OPENSPEC_TELEMETRY = '0'
 npm exec --yes --package '@fission-ai/openspec@2.4.1' -- openspec status --change especificar-migracion-graphql
 ```
 
+Para trabajar fuera de Docker se necesita **Node.js 22.20.0 o superior**.
+Instalar las dependencias con `npm ci`; Docker utiliza Node.js 22 e instala
+las versiones fijadas en `package-lock.json`.
+
 El scaffold inicial de `POST /graphql` publica el SDL acordado y permite
 consultar `__typename`. Las operaciones funcionales aun no estan implementadas
 y responden con error; tampoco estan completos los controles de seguridad
