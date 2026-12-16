@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node --import tsx src/server.ts",
     "dev": "node --import tsx --watch src/server.ts",
-    "codegen": "graphql-codegen --config codegen.yml",
+    "codegen": "graphql-codegen --require tsx/cjs --config codegen.yml",
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test --test-concurrency=1 tests/productos.test.ts tests/pedidos.test.ts tests/auth.test.ts tests/reportes.test.ts",
     "test:graphql:infra": "vitest run tests/graphql-infra.test.ts",

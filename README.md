@@ -41,7 +41,10 @@ especificos de GraphQL. No usar este scaffold en produccion.
 
 Al modificar el SDL, ejecutar `npm run codegen` para regenerar los tipos de
 resolvers en `src/graphql/generated/resolvers-types.ts`; no editar ese archivo
-a mano. Verificar con `npm run typecheck` y `npm run test:graphql:infra`.
+a mano. El plugin local usa el generador oficial y reemplaza los `any` de sus
+tipos auxiliares de suscripcion por `unknown`; si el plugin de resolvers produce
+`any` en otras declaraciones, la generacion falla. Verificar con
+`npm run typecheck` y `npm run test:graphql:infra`.
 La documentacion del TP4 de abajo describe la base REST existente.
 
 ---
