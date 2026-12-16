@@ -5,6 +5,7 @@ import { expressMiddleware } from '@apollo/server/express4';
 import type { RequestHandler } from 'express';
 import { GraphQLError } from 'graphql';
 
+import { crearContexto, type ContextoGraphql } from './contexto';
 import type { Resolvers } from './generated/resolvers-types';
 
 const typeDefs = readFileSync(path.join(__dirname, 'schema.graphql'), 'utf8');
@@ -35,9 +36,9 @@ const resolvers = {
     cambiarRol: operacionPendiente,
     probarConexion: operacionPendiente,
   },
-} satisfies Resolvers;
+} satisfies Resolvers<ContextoGraphql>;
 
-const server = new ApolloServer({
+const server = new ApolloServer<ContextoGraphql>({
   typeDefs,
   includeStacktraceInErrorResponses: false,
   resolvers,
@@ -47,7 +48,7 @@ let middlewarePromise: Promise<RequestHandler> | undefined;
 
 export function iniciarGraphql(): Promise<RequestHandler> {
   if (!middlewarePromise) {
-    middlewarePromise = server.start().then(() => expressMiddleware(server));
+    middlewarePromise = server.start().then(() => expressMiddleware(server, { context: crearContexto }));
   }
   return middlewarePromise;
 }

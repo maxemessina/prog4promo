@@ -1,4 +1,5 @@
 import type { GraphQLResolveInfo } from 'graphql';
+import type { ContextoGraphql } from '../contexto';
 export type Maybe<T> = T | null;
 export type InputMaybe<T> = Maybe<T>;
 export type Exact<T extends { [key: string]: unknown }> = { [K in keyof T]: T[K] };
@@ -337,19 +338,19 @@ export type ResolversParentTypes = {
   Variedad: Variedad;
 };
 
-export type ItemPedidoResolvers<ContextType = unknown, ParentType extends ResolversParentTypes['ItemPedido'] = ResolversParentTypes['ItemPedido']> = {
+export type ItemPedidoResolvers<ContextType = ContextoGraphql, ParentType extends ResolversParentTypes['ItemPedido'] = ResolversParentTypes['ItemPedido']> = {
   cantidad?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
   producto?: Resolver<ResolversTypes['Producto'], ParentType, ContextType>;
   subtotal?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
 };
 
-export type MesaResolvers<ContextType = unknown, ParentType extends ResolversParentTypes['Mesa'] = ResolversParentTypes['Mesa']> = {
+export type MesaResolvers<ContextType = ContextoGraphql, ParentType extends ResolversParentTypes['Mesa'] = ResolversParentTypes['Mesa']> = {
   id?: Resolver<ResolversTypes['ID'], ParentType, ContextType>;
   numero?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
   pedidos?: Resolver<Array<ResolversTypes['Pedido']>, ParentType, ContextType, RequireFields<MesaPedidosArgs, 'limit'>>;
 };
 
-export type MutationResolvers<ContextType = unknown, ParentType extends ResolversParentTypes['Mutation'] = ResolversParentTypes['Mutation']> = {
+export type MutationResolvers<ContextType = ContextoGraphql, ParentType extends ResolversParentTypes['Mutation'] = ResolversParentTypes['Mutation']> = {
   cambiarEstadoPedido?: Resolver<ResolversTypes['Pedido'], ParentType, ContextType, RequireFields<MutationCambiarEstadoPedidoArgs, 'estado' | 'id'>>;
   cambiarRol?: Resolver<ResolversTypes['Usuario'], ParentType, ContextType, RequireFields<MutationCambiarRolArgs, 'rol' | 'usuarioId'>>;
   crearPedido?: Resolver<ResolversTypes['Pedido'], ParentType, ContextType, RequireFields<MutationCrearPedidoArgs, 'input'>>;
@@ -359,7 +360,7 @@ export type MutationResolvers<ContextType = unknown, ParentType extends Resolver
   probarConexion?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType, RequireFields<MutationProbarConexionArgs, 'host'>>;
 };
 
-export type PedidoResolvers<ContextType = unknown, ParentType extends ResolversParentTypes['Pedido'] = ResolversParentTypes['Pedido']> = {
+export type PedidoResolvers<ContextType = ContextoGraphql, ParentType extends ResolversParentTypes['Pedido'] = ResolversParentTypes['Pedido']> = {
   creadoEn?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   estado?: Resolver<ResolversTypes['EstadoPedido'], ParentType, ContextType>;
   id?: Resolver<ResolversTypes['ID'], ParentType, ContextType>;
@@ -368,7 +369,7 @@ export type PedidoResolvers<ContextType = unknown, ParentType extends ResolversP
   total?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
 };
 
-export type ProductoResolvers<ContextType = unknown, ParentType extends ResolversParentTypes['Producto'] = ResolversParentTypes['Producto']> = {
+export type ProductoResolvers<ContextType = ContextoGraphql, ParentType extends ResolversParentTypes['Producto'] = ResolversParentTypes['Producto']> = {
   gramosCafe?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
   id?: Resolver<ResolversTypes['ID'], ParentType, ContextType>;
   nombre?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
@@ -378,7 +379,7 @@ export type ProductoResolvers<ContextType = unknown, ParentType extends Resolver
   variedad?: Resolver<Maybe<ResolversTypes['Variedad']>, ParentType, ContextType>;
 };
 
-export type QueryResolvers<ContextType = unknown, ParentType extends ResolversParentTypes['Query'] = ResolversParentTypes['Query']> = {
+export type QueryResolvers<ContextType = ContextoGraphql, ParentType extends ResolversParentTypes['Query'] = ResolversParentTypes['Query']> = {
   pedido?: Resolver<Maybe<ResolversTypes['Pedido']>, ParentType, ContextType, RequireFields<QueryPedidoArgs, 'id'>>;
   pedidos?: Resolver<Array<ResolversTypes['Pedido']>, ParentType, ContextType, RequireFields<QueryPedidosArgs, 'limit'>>;
   producto?: Resolver<Maybe<ResolversTypes['Producto']>, ParentType, ContextType, RequireFields<QueryProductoArgs, 'id'>>;
@@ -389,13 +390,13 @@ export type QueryResolvers<ContextType = unknown, ParentType extends ResolversPa
   yo?: Resolver<Maybe<ResolversTypes['Usuario']>, ParentType, ContextType>;
 };
 
-export type ReporteOrigenResolvers<ContextType = unknown, ParentType extends ResolversParentTypes['ReporteOrigen'] = ResolversParentTypes['ReporteOrigen']> = {
+export type ReporteOrigenResolvers<ContextType = ContextoGraphql, ParentType extends ResolversParentTypes['ReporteOrigen'] = ResolversParentTypes['ReporteOrigen']> = {
   facturado?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
   origen?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   unidades?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
 };
 
-export type ResenaResolvers<ContextType = unknown, ParentType extends ResolversParentTypes['Resena'] = ResolversParentTypes['Resena']> = {
+export type ResenaResolvers<ContextType = ContextoGraphql, ParentType extends ResolversParentTypes['Resena'] = ResolversParentTypes['Resena']> = {
   autor?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   creadaEn?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   id?: Resolver<ResolversTypes['ID'], ParentType, ContextType>;
@@ -403,18 +404,18 @@ export type ResenaResolvers<ContextType = unknown, ParentType extends ResolversP
   texto?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
 };
 
-export type UsuarioResolvers<ContextType = unknown, ParentType extends ResolversParentTypes['Usuario'] = ResolversParentTypes['Usuario']> = {
+export type UsuarioResolvers<ContextType = ContextoGraphql, ParentType extends ResolversParentTypes['Usuario'] = ResolversParentTypes['Usuario']> = {
   id?: Resolver<ResolversTypes['ID'], ParentType, ContextType>;
   rol?: Resolver<ResolversTypes['Rol'], ParentType, ContextType>;
   usuario?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
 };
 
-export type VariedadResolvers<ContextType = unknown, ParentType extends ResolversParentTypes['Variedad'] = ResolversParentTypes['Variedad']> = {
+export type VariedadResolvers<ContextType = ContextoGraphql, ParentType extends ResolversParentTypes['Variedad'] = ResolversParentTypes['Variedad']> = {
   descripcion?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   nombre?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
 };
 
-export type Resolvers<ContextType = unknown> = {
+export type Resolvers<ContextType = ContextoGraphql> = {
   ItemPedido?: ItemPedidoResolvers<ContextType>;
   Mesa?: MesaResolvers<ContextType>;
   Mutation?: MutationResolvers<ContextType>;

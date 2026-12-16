@@ -6,5 +6,5 @@ generates:
       - ./scripts/resolvers-sin-any.ts
     config:
       useTypeImports: true
-      contextType: unknown
+      contextType: ../contexto#ContextoGraphql
       defaultScalarType: unknown

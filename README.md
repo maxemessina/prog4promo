@@ -38,6 +38,8 @@ El scaffold inicial de `POST /graphql` publica el SDL acordado y permite
 consultar `__typename`. Las operaciones funcionales aun no estan implementadas
 y responden con error; tampoco estan completos los controles de seguridad
 especificos de GraphQL. No usar este scaffold en produccion.
+Cada solicitud usa la sesion vigente del TP4 en su propio contexto; sin una
+sesion valida, el contexto contiene `sesion: null`.
 
 Al modificar el SDL, ejecutar `npm run codegen` para regenerar los tipos de
 resolvers en `src/graphql/generated/resolvers-types.ts`; no editar ese archivo
