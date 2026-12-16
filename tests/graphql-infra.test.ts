@@ -10,6 +10,7 @@ import ts from 'typescript';
 import { describe, expect, it, vi } from 'vitest';
 
 import app from '../src/app';
+import * as gestionSesion from '../src/middleware/sesion';
 import { sesiones } from '../src/middleware/sesion';
 import type { UsuarioSesion } from '../src/tipos';
 
@@ -127,6 +128,31 @@ describe('Infraestructura GraphQL', () => {
       sesiones.delete(idUno);
       sesiones.delete(idDos);
       sesiones.delete(idVencido);
+    }
+  });
+
+  it('CA-5: oculta los detalles de una excepcion interna en la respuesta GraphQL', async () => {
+    const errorInterno = new Error('SELECT secreto FROM usuarios WHERE clave = dato-privado');
+    errorInterno.stack = 'Error interno\n    at archivo-interno.ts:42';
+    const espia = vi.spyOn(gestionSesion, 'obtenerSesion').mockImplementation(() => {
+      throw errorInterno;
+    });
+
+    try {
+      const response = await request(app)
+        .post('/graphql')
+        .send({ operationName: 'ErrorDeContexto', query: 'query ErrorDeContexto { __typename }' });
+
+      expect(response.status).toBe(500);
+      expect(response.body.errors).toHaveLength(1);
+      expect(response.body.errors[0].extensions.code).toBe('INTERNAL_SERVER_ERROR');
+      expect(response.body.errors[0].message).toMatch(/error interno/i);
+      const respuestaPublica = JSON.stringify(response.body);
+      expect(respuestaPublica).not.toContain('SELECT');
+      expect(respuestaPublica).not.toContain('dato-privado');
+      expect(respuestaPublica).not.toContain('archivo-interno.ts');
+    } finally {
+      espia.mockRestore();
     }
   });
 
