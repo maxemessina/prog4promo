@@ -156,6 +156,34 @@ describe('Infraestructura GraphQL', () => {
     }
   });
 
+  it.each([
+    {
+      caso: 'sintaxis invalida',
+      query: 'query Invalida {',
+      variables: {},
+    },
+    {
+      caso: 'campo inexistente',
+      query: 'query Invalida { campoInexistente }',
+      variables: {},
+    },
+    {
+      caso: 'variable con tipo invalido',
+      query: 'query Invalida($id: ID!) { producto(id: $id) { id } }',
+      variables: { id: {} },
+    },
+  ])('CA-4: devuelve BAD_USER_INPUT en castellano ante $caso', async ({ query, variables }) => {
+    const response = await request(app)
+      .post('/graphql')
+      .send({ operationName: 'Invalida', query, variables });
+
+    expect([200, 400]).toContain(response.status);
+    expect(response.body.errors).toHaveLength(1);
+    expect(response.body.errors[0].extensions.code).toBe('BAD_USER_INPUT');
+    expect(response.body.errors[0].message).toMatch(/entrada|consulta|valor|dato/i);
+    expect(response.body.errors[0].extensions.stacktrace).toBeUndefined();
+  });
+
   it('CA-8: el SDL contiene el contrato aprobado con sus tipos y nulabilidad', () => {
     const schemaPath = path.resolve('src', 'graphql', 'schema.graphql');
     const specPath = path.resolve(
