@@ -35,7 +35,9 @@ consultar `__typename`. Las operaciones funcionales aun no estan implementadas
 y responden con error; tampoco estan completos los controles de seguridad
 especificos de GraphQL. No usar este scaffold en produccion.
 
-Para verificar la infraestructura inicial: `npm run test:graphql:infra`.
+Al modificar el SDL, ejecutar `npm run codegen` para regenerar los tipos de
+resolvers en `src/graphql/generated/resolvers-types.ts`; no editar ese archivo
+a mano. Verificar con `npm run typecheck` y `npm run test:graphql:infra`.
 La documentacion del TP4 de abajo describe la base REST existente.
 
 ---

@@ -5,6 +5,8 @@ import { expressMiddleware } from '@apollo/server/express4';
 import type { RequestHandler } from 'express';
 import { GraphQLError } from 'graphql';
 
+import type { Resolvers } from './generated/resolvers-types';
+
 const typeDefs = readFileSync(path.join(__dirname, 'schema.graphql'), 'utf8');
 
 function operacionPendiente(): never {
@@ -13,30 +15,32 @@ function operacionPendiente(): never {
   });
 }
 
+const resolvers = {
+  Query: {
+    productos: operacionPendiente,
+    producto: operacionPendiente,
+    pedido: operacionPendiente,
+    pedidos: operacionPendiente,
+    resenas: operacionPendiente,
+    reportePorOrigen: operacionPendiente,
+    usuarios: operacionPendiente,
+    yo: operacionPendiente,
+  },
+  Mutation: {
+    login: operacionPendiente,
+    logout: operacionPendiente,
+    crearPedido: operacionPendiente,
+    cambiarEstadoPedido: operacionPendiente,
+    crearResena: operacionPendiente,
+    cambiarRol: operacionPendiente,
+    probarConexion: operacionPendiente,
+  },
+} satisfies Resolvers;
+
 const server = new ApolloServer({
   typeDefs,
   includeStacktraceInErrorResponses: false,
-  resolvers: {
-    Query: {
-      productos: operacionPendiente,
-      producto: operacionPendiente,
-      pedido: operacionPendiente,
-      pedidos: operacionPendiente,
-      resenas: operacionPendiente,
-      reportePorOrigen: operacionPendiente,
-      usuarios: operacionPendiente,
-      yo: operacionPendiente,
-    },
-    Mutation: {
-      login: operacionPendiente,
-      logout: operacionPendiente,
-      crearPedido: operacionPendiente,
-      cambiarEstadoPedido: operacionPendiente,
-      crearResena: operacionPendiente,
-      cambiarRol: operacionPendiente,
-      probarConexion: operacionPendiente,
-    },
-  },
+  resolvers,
 });
 
 let middlewarePromise: Promise<RequestHandler> | undefined;
