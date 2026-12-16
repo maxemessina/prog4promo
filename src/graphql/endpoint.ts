@@ -7,6 +7,7 @@ import { GraphQLError } from 'graphql';
 
 import { crearContexto, type ContextoGraphql } from './contexto';
 import type { Resolvers } from './generated/resolvers-types';
+import { formatearError } from './seguridad';
 
 const typeDefs = readFileSync(path.join(__dirname, 'schema.graphql'), 'utf8');
 
@@ -41,6 +42,7 @@ const resolvers = {
 const server = new ApolloServer<ContextoGraphql>({
   typeDefs,
   includeStacktraceInErrorResponses: false,
+  formatError: formatearError,
   resolvers,
 });
 
