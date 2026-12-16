@@ -44,6 +44,8 @@ Los errores internos de GraphQL devuelven un mensaje generico y se registran
 sin detalles sensibles; los controles de seguridad restantes siguen pendientes.
 La sintaxis, validacion y variables invalidas de GraphQL responden con
 `BAD_USER_INPUT` y un mensaje en castellano.
+Los resolvers de `Query` y `Mutation` estan separados en `src/graphql/resolvers/`;
+sus operaciones siguen pendientes hasta implementarse en los tickets funcionales.
 
 Al modificar el SDL, ejecutar `npm run codegen` para regenerar los tipos de
 resolvers en `src/graphql/generated/resolvers-types.ts`; no editar ese archivo
