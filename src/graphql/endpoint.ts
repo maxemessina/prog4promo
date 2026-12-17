@@ -1,0 +1,40 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { ApolloServer } from '@apollo/server';
+import { expressMiddleware } from '@apollo/server/express4';
+import type { RequestHandler } from 'express';
+
+import { crearContexto, type ContextoGraphql } from './contexto';
+import type { Resolvers } from './generated/resolvers-types';
+import { mutationResolvers } from './resolvers/mutation';
+import { queryResolvers } from './resolvers/query';
+import { formatearError } from './seguridad';
+
+const typeDefs = readFileSync(path.join(__dirname, 'schema.graphql'), 'utf8');
+
+const resolvers = {
+  Query: queryResolvers,
+  Mutation: mutationResolvers,
+} satisfies Resolvers<ContextoGraphql>;
+
+const server = new ApolloServer<ContextoGraphql>({
+  typeDefs,
+  includeStacktraceInErrorResponses: false,
+  formatError: formatearError,
+  resolvers,
+});
+
+let middlewarePromise: Promise<RequestHandler> | undefined;
+
+export function iniciarGraphql(): Promise<RequestHandler> {
+  if (!middlewarePromise) {
+    middlewarePromise = server.start().then(() => expressMiddleware(server, { context: crearContexto }));
+  }
+  return middlewarePromise;
+}
+
+export const endpointGraphql: RequestHandler = (req, res, next) => {
+  void iniciarGraphql()
+    .then((middleware) => middleware(req, res, next))
+    .catch(next);
+};

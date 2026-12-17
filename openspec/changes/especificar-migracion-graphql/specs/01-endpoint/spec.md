@@ -12,9 +12,9 @@ contexto de sesion, resolvers generados y `formatError` en `seguridad.ts`.
 Los servicios conservan consultas parametrizadas. Ver `design.md`, decisiones
 1 y 2. Cada CA tiene test HTTP o unitario antes de implementarse.
 
-Para el scaffold del ticket 3, el contrato de referencia es el siguiente.
-Los limites de lista reflejan la propuesta de la spec 28 y requieren revision;
-este fragmento no representa codigo implementado ni una spec aprobada.
+Para el scaffold del ticket 3, el contrato de referencia aprobado por el equipo
+es el siguiente. Sus valores predeterminados de lista no implican que las
+demas decisiones de seguridad o la migracion de datos ya esten resueltas.
 
 ```graphql
 enum TipoProducto { EXPRESO FILTRADO PASTELERIA }
