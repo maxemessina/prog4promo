@@ -12,8 +12,10 @@ import {
   type GraphQLCompositeType,
 } from 'graphql/type/definition.js';
 import { SchemaMetaFieldDef, TypeMetaFieldDef, TypeNameMetaFieldDef } from 'graphql/type/introspection.js';
+import { z } from 'zod';
 
 const presupuesto = 5000;
+const limiteLista = z.number().int().min(1).max(100);
 
 interface Marco {
   seleccion: SelectionSetNode;
@@ -82,9 +84,16 @@ export const limitarComplejidad: ApolloServerPlugin = {
             if (isListType(getNullableType(campo.type))) {
               if (marco.tipo.name === 'Pedido' && nombre === 'items') {
                 multiplicador = 20;
+              } else if (campo.args.some((argumento) => argumento.name === 'limit')) {
+                const limite = limiteLista.safeParse(getArgumentValues(campo, seleccion, variables.coerced).limit);
+                if (!limite.success) {
+                  throw new GraphQLError('El limite de lista debe estar entre 1 y 100', {
+                    extensions: { code: 'BAD_USER_INPUT' },
+                  });
+                }
+                multiplicador = limite.data;
               } else {
-                const limite = getArgumentValues(campo, seleccion, variables.coerced).limit;
-                multiplicador = typeof limite === 'number' && limite > 0 ? limite : 100;
+                multiplicador = 100;
               }
             }
             marcos.push({ seleccion: seleccion.selectionSet, tipo, indice: 0, costo: 0, multiplicador });
