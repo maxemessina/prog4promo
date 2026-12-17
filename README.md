@@ -12,7 +12,7 @@ que los alumnos tienen que encontrar, observar, explicar y corregir.
 
 ## TP final: especificaciones y TDD
 
-La herramienta SDD elegida es **OpenSpec**. Los borradores del TP final viven
+La herramienta SDD elegida es **OpenSpec**. Las specs del TP final viven
 en [`openspec/changes/`](openspec/changes/); las reglas para agentes y equipo
 estan en [`AGENTS.md`](AGENTS.md). Una spec debe ser revisada y aprobada por
 otro integrante en un PR antes de implementar su funcionalidad.
@@ -30,8 +30,30 @@ $env:OPENSPEC_TELEMETRY = '0'
 npm exec --yes --package '@fission-ai/openspec@2.4.1' -- openspec status --change especificar-migracion-graphql
 ```
 
-La documentacion del TP4 de abajo describe la base existente; GraphQL todavia
-no esta implementado por el trabajo de especificacion.
+Para trabajar fuera de Docker se necesita **Node.js 22.20.0 o superior**.
+Instalar las dependencias con `npm ci`; Docker utiliza Node.js 22 e instala
+las versiones fijadas en `package-lock.json`.
+
+El scaffold inicial de `POST /graphql` publica el SDL acordado y permite
+consultar `__typename`. Las operaciones funcionales aun no estan implementadas
+y responden con error; tampoco estan completos los controles de seguridad
+especificos de GraphQL. No usar este scaffold en produccion.
+Cada solicitud usa la sesion vigente del TP4 en su propio contexto; sin una
+sesion valida, el contexto contiene `sesion: null`.
+Los errores internos de GraphQL devuelven un mensaje generico y se registran
+sin detalles sensibles; los controles de seguridad restantes siguen pendientes.
+La sintaxis, validacion y variables invalidas de GraphQL responden con
+`BAD_USER_INPUT` y un mensaje en castellano.
+Los resolvers de `Query` y `Mutation` estan separados en `src/graphql/resolvers/`;
+sus operaciones siguen pendientes hasta implementarse en los tickets funcionales.
+
+Al modificar el SDL, ejecutar `npm run codegen` para regenerar los tipos de
+resolvers en `src/graphql/generated/resolvers-types.ts`; no editar ese archivo
+a mano. El plugin local usa el generador oficial y reemplaza los `any` de sus
+tipos auxiliares de suscripcion por `unknown`; si el plugin de resolvers produce
+`any` en otras declaraciones, la generacion falla. Verificar con
+`npm run typecheck` y `npm run test:graphql:infra`.
+La documentacion del TP4 de abajo describe la base REST existente.
 
 ---
 
@@ -82,7 +104,7 @@ Hay **dos baterías**, y conviene entender la diferencia:
 |---|---|---|---|
 | `npm test` | **Funcional**: el negocio (catálogo, pedidos, login, reportes) | ✔ en verde | ✔ en verde |
 | `npm run test:seguridad` | **Seguridad**: comprueba que las fallas estén corregidas | ✘ en rojo | ✔ en verde |
-| `npm run test:todo` | Las dos juntas | — | — |
+| `npm run test:todo` | Las dos baterías y la infraestructura GraphQL | — | — |
 
 ```bash
 docker compose exec app npm test              # tests funcionales
