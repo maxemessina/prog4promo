@@ -23,5 +23,6 @@ El servidor MUST rechazar cuerpos JSON que sean arreglos de operaciones.
 #### Scenario: CA-2 Operacion unica
 - **GIVEN** un objeto JSON con una sola operacion valida
 - **WHEN** se envia por POST /graphql
-- **THEN** la operacion se procesa normalmente.
+- **THEN** la operacion se procesa normalmente si cumple sus demas controles,
+  incluido el token CSRF valido cuando se trata de una mutacion.
 
