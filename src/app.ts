@@ -30,6 +30,12 @@ app.use(helmet({
   },
 }));
 
+app.post(
+  '/graphql',
+  express.json({ limit: '100kb' }),
+  express.urlencoded({ extended: true, limit: '100kb' }),
+  express.raw({ type: () => true, limit: '100kb' }),
+);
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true }));
 
