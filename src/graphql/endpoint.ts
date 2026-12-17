@@ -4,6 +4,7 @@ import { ApolloServer } from '@apollo/server';
 import { expressMiddleware } from '@apollo/server/express4';
 import type { RequestHandler } from 'express';
 
+import { limitarComplejidad } from './complejidad';
 import { crearContexto, type ContextoGraphql } from './contexto';
 import type { Resolvers } from './generated/resolvers-types';
 import { mutationResolvers } from './resolvers/mutation';
@@ -22,6 +23,7 @@ const server = new ApolloServer<ContextoGraphql>({
   includeStacktraceInErrorResponses: false,
   formatError: formatearError,
   validationRules: [limitarAlias, limitarProfundidad],
+  plugins: [limitarComplejidad],
   resolvers,
 });
 
