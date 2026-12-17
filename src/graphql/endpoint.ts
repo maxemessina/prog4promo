@@ -3,6 +3,7 @@ import path from 'node:path';
 import { ApolloServer } from '@apollo/server';
 import { expressMiddleware } from '@apollo/server/express4';
 import type { RequestHandler } from 'express';
+import { GraphQLError } from 'graphql/error/GraphQLError.js';
 
 import { limitarComplejidad } from './complejidad';
 import { crearContexto, type ContextoGraphql } from './contexto';
@@ -24,7 +25,22 @@ const server = new ApolloServer<ContextoGraphql>({
   includeStacktraceInErrorResponses: false,
   formatError: formatearError,
   validationRules: [limitarAlias, limitarProfundidad],
-  plugins: [limitarComplejidad],
+  plugins: [{
+    async requestDidStart() {
+      return {
+        async didResolveOperation({ operation, contextValue }) {
+          if (!operation) throw new Error('No existe una operacion GraphQL seleccionada');
+          if (operation.operation !== 'mutation') return;
+          const error = contextValue.validarCsrf();
+          if (error) {
+            throw new GraphQLError(error, {
+              extensions: { code: 'FORBIDDEN', http: { status: 403 } },
+            });
+          }
+        },
+      };
+    },
+  }, limitarComplejidad],
   resolvers,
 });
 
