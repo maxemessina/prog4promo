@@ -1,5 +1,11 @@
 import { ApolloServerErrorCode } from '@apollo/server/errors';
-import { GraphQLError, type GraphQLFormattedError } from 'graphql';
+import {
+  GraphQLError,
+  Kind,
+  type GraphQLFormattedError,
+  type SelectionSetNode,
+  type ValidationRule,
+} from 'graphql';
 import { GraphQLError as GraphQLErrorCjs } from 'graphql/error/GraphQLError.js';
 
 const codigosPublicos = new Set<string>([
@@ -9,6 +15,49 @@ const codigosPublicos = new Set<string>([
   'FORBIDDEN',
   'TOO_MANY_REQUESTS',
 ]);
+
+const maximoAlias = 10;
+
+export const limitarAlias: ValidationRule = (contexto) => ({
+  OperationDefinition(operacion) {
+    const fragmentosContados = new Map<string, number>();
+    const fragmentosActivos = new Set<string>();
+
+    function contar(seleccion: SelectionSetNode): number {
+      let total = 0;
+      for (const campo of seleccion.selections) {
+        if (campo.kind === Kind.FIELD) {
+          total += campo.alias ? 1 : 0;
+          if (campo.selectionSet) total += contar(campo.selectionSet);
+        } else if (campo.kind === Kind.INLINE_FRAGMENT) {
+          total += contar(campo.selectionSet);
+        } else {
+          const nombre = campo.name.value;
+          let cantidad = fragmentosContados.get(nombre);
+          if (cantidad === undefined && !fragmentosActivos.has(nombre)) {
+            const fragmento = contexto.getFragment(nombre);
+            if (fragmento) {
+              fragmentosActivos.add(nombre);
+              cantidad = contar(fragmento.selectionSet);
+              fragmentosActivos.delete(nombre);
+              fragmentosContados.set(nombre, cantidad);
+            }
+          }
+          total += cantidad ?? 0;
+        }
+        if (total > maximoAlias) return total;
+      }
+      return total;
+    }
+
+    if (contar(operacion.selectionSet) > maximoAlias) {
+      contexto.reportError(new GraphQLError('La operacion supera el limite de alias', {
+        nodes: operacion,
+        extensions: { code: 'BAD_USER_INPUT' },
+      }));
+    }
+  },
+});
 
 // Apollo usa GraphQL CJS; Vitest tambien puede cargar su version ESM.
 function esErrorGraphql(error: unknown): error is GraphQLError {
