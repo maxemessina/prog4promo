@@ -53,6 +53,9 @@ a mano. El plugin local usa el generador oficial y reemplaza los `any` de sus
 tipos auxiliares de suscripcion por `unknown`; si el plugin de resolvers produce
 `any` en otras declaraciones, la generacion falla. Verificar con
 `npm run typecheck` y `npm run test:graphql:infra`.
+Para ejecutar todas las pruebas GraphQL actuales y la compatibilidad del
+middleware CSRF, usar `npm run test:graphql`. Estas pruebas usan datos aislados
+y no requieren escribir en una base de datos.
 La documentacion del TP4 de abajo describe la base REST existente.
 
 ---
@@ -104,13 +107,19 @@ Hay **dos baterías**, y conviene entender la diferencia:
 |---|---|---|---|
 | `npm test` | **Funcional**: el negocio (catálogo, pedidos, login, reportes) | ✔ en verde | ✔ en verde |
 | `npm run test:seguridad` | **Seguridad**: comprueba que las fallas estén corregidas | ✘ en rojo | ✔ en verde |
-| `npm run test:todo` | Las dos baterías y la infraestructura GraphQL | — | — |
+| `npm run test:graphql` | Infraestructura y seguridad GraphQL actuales | — | — |
+| `npm run test:todo` | Las dos baterías y las pruebas GraphQL actuales | — | — |
 
 ```bash
 docker compose exec app npm test              # tests funcionales
 docker compose exec app npm run test:seguridad # batería de seguridad
+docker compose exec app npm run test:graphql   # pruebas GraphQL actuales
 docker compose exec app npm run test:todo      # todo junto
 ```
+
+Las baterias funcional y de seguridad escriben en la base configurada. Ejecutar
+`npm test`, `npm run test:seguridad` y `npm run test:todo` solo con una base de
+prueba aislada y despues de verificar su destino.
 
 > **La batería funcional** describe el comportamiento del negocio. Debe quedar
 > **en verde antes de las correcciones y en verde después** (los helpers ya
