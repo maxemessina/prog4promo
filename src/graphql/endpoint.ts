@@ -20,6 +20,7 @@ const resolvers = {
 
 const server = new ApolloServer<ContextoGraphql>({
   typeDefs,
+  allowBatchedHttpRequests: false,
   includeStacktraceInErrorResponses: false,
   formatError: formatearError,
   validationRules: [limitarAlias, limitarProfundidad],
@@ -37,6 +38,16 @@ export function iniciarGraphql(): Promise<RequestHandler> {
 }
 
 export const endpointGraphql: RequestHandler = (req, res, next) => {
+  if (Array.isArray(req.body)) {
+    res.status(400).json({
+      errors: [{
+        message: 'No se permiten lotes de operaciones',
+        extensions: { code: 'BAD_USER_INPUT' },
+      }],
+    });
+    return;
+  }
+
   void iniciarGraphql()
     .then((middleware) => middleware(req, res, next))
     .catch(next);
