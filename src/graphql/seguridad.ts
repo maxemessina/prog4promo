@@ -59,6 +59,46 @@ export const limitarAlias: ValidationRule = (contexto) => ({
   },
 });
 
+export const limitarProfundidad: ValidationRule = (contexto) => ({
+  OperationDefinition(operacion) {
+    const pendientes = [{ seleccion: operacion.selectionSet, profundidad: 0 }];
+    const fragmentosVisitados = new Map<string, number>();
+
+    while (pendientes.length > 0) {
+      const actual = pendientes.pop();
+      if (!actual) break;
+
+      for (const seleccion of actual.seleccion.selections) {
+        if (seleccion.kind === Kind.FIELD) {
+          const profundidad = actual.profundidad + 1;
+          if (profundidad > 6) {
+            contexto.reportError(new GraphQLError('La operacion supera la profundidad maxima', {
+              nodes: seleccion,
+              extensions: { code: 'BAD_USER_INPUT' },
+            }));
+            return;
+          }
+          if (seleccion.selectionSet) {
+            pendientes.push({ seleccion: seleccion.selectionSet, profundidad });
+          }
+        } else if (seleccion.kind === Kind.INLINE_FRAGMENT) {
+          pendientes.push({ seleccion: seleccion.selectionSet, profundidad: actual.profundidad });
+        } else {
+          const nombre = seleccion.name.value;
+          const visitado = fragmentosVisitados.get(nombre);
+          if (visitado !== undefined && visitado >= actual.profundidad) continue;
+
+          const fragmento = contexto.getFragment(nombre);
+          if (fragmento) {
+            fragmentosVisitados.set(nombre, actual.profundidad);
+            pendientes.push({ seleccion: fragmento.selectionSet, profundidad: actual.profundidad });
+          }
+        }
+      }
+    }
+  },
+});
+
 // Apollo usa GraphQL CJS; Vitest tambien puede cargar su version ESM.
 function esErrorGraphql(error: unknown): error is GraphQLError {
   return error instanceof GraphQLError || error instanceof GraphQLErrorCjs;
