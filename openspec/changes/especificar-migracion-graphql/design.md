@@ -39,6 +39,45 @@ habilitar consultas ofensivas externas o afirmar que ya se revisaron las specs.
    `Mesa.pedidos` exige rol incluso desde una raiz publica. Cargas agrupadas
    por clave deben preservar orden y resultados faltantes, sin cache entre
    usuarios. El test compara conteos SQL con 1 y 20 pedidos.
+
+### Propuesta de migración de pedidos (TFGCO-5)
+
+#### Mesas
+- Crear una tabla `mesas` con `id` como clave primaria, `numero` como entero único y `activa` como booleano.
+- Agregar `mesa_id` a `pedidos` como FK nullable hacia `mesas(id)`.
+- Conservar la columna `pedidos.mesa` durante la migración para preservar los datos históricos.
+- Los pedidos nuevos sin mesa se registrarán con `mesa_id = NULL`, correspondientes al retiro por barra.
+- No definir todavía el catálogo inicial de mesas: requiere acuerdo del equipo.
+- Definir cómo representar los pedidos históricos cuya mesa no pueda asociarse con una entrada del nuevo catálogo.
+
+#### Estados
+Propuesta de equivalencias:
+
+| Estado anterior | Estado GraphQL |
+|---|---|
+| abierto | PENDIENTE |
+| preparando | EN_PREPARACION |
+| listo | LISTO |
+| entregado | ENTREGADO |
+| cancelado | CANCELADO |
+
+- Mantener `pedidos.estado` como TEXT en PostgreSQL.
+- Antes de migrar, verificar todos los valores históricos existentes.
+- Si aparecen estados desconocidos, detener la migración y solicitar revisión.
+- No eliminar ni sobrescribir información histórica sin una estrategia de recuperación.
+
+#### Rollback
+- La migración debe ejecutarse dentro de una transacción.
+- Conservar `pedidos.mesa` y los valores originales de estado hasta validar la migración.
+- Documentar cómo revertir los estados y eliminar `mesa_id` y `mesas` sin perder información.
+- Probar el rollback sobre una base de datos aislada antes de aplicarlo a datos compartidos.
+- Respaldar los valores originales de estado antes de convertirlos, para permitir una recuperación exacta sin sobrescribir cambios posteriores.
+#### Estado de aprobación
+- Propuesta inicial de mesas: aceptada informalmente por Tomás.
+- Equivalencias de estados: aceptadas informalmente por Tomás.
+- Aprobación formal mediante PR: pendiente.
+- Catálogo inicial de mesas y estrategia definitiva de rollback: pendientes.
+
 5. Seguridad GraphQL: introspeccion y sugerencias desactivadas en produccion;
    maximo 6 niveles; presupuesto propuesto de 5000; limites de listas;
    batching HTTP deshabilitado; body maximo 100 KiB; maximo propuesto de 10
