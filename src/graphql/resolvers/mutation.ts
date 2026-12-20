@@ -11,8 +11,11 @@ import type {
   Rol as RolGraphql,
 } from '../generated/resolvers-types';
 import { crearSesion, destruirSesion } from '../../middleware/sesion';
-import { autenticar } from '../../services/usuarios.service';
 import { operacionPendiente } from './pendiente';
+import {
+  autenticar,
+  cambiarRol as actualizarRol,
+} from '../../services/usuarios.service';
 
 export const mutationResolvers = {
   login: async (_parent, args, contexto) => {
@@ -98,6 +101,61 @@ export const mutationResolvers = {
   creadaEn: comentario.creado_en.toISOString(),
 };
 },
-  cambiarRol: operacionPendiente,
+  cambiarRol: async (_parent, args, contexto) => {
+  const usuario = contexto.sesion?.usuario;
+
+  if (!usuario) {
+    throw new GraphQLError('Debés iniciar sesión para cambiar roles', {
+      extensions: { code: 'UNAUTHENTICATED' },
+    });
+  }
+
+  if (usuario.rol !== 'admin') {
+    throw new GraphQLError('No tenés permisos para cambiar roles', {
+      extensions: { code: 'FORBIDDEN' },
+    });
+  }
+
+  const usuarioId = Number(args.usuarioId);
+
+  if (!Number.isInteger(usuarioId) || usuarioId <= 0) {
+    throw new GraphQLError('El ID del usuario no es válido', {
+      extensions: { code: 'BAD_USER_INPUT' },
+    });
+  }
+
+  if (usuario.id === usuarioId) {
+    throw new GraphQLError('No podés cambiar tu propio rol', {
+      extensions: { code: 'FORBIDDEN' },
+    });
+  }
+
+  const rolesPermitidos = ['ADMIN', 'BARISTA', 'MOZO', 'CLIENTE'];
+
+  if (!rolesPermitidos.includes(args.rol)) {
+    throw new GraphQLError('El rol indicado no es válido', {
+      extensions: { code: 'BAD_USER_INPUT' },
+    });
+  }
+
+  const actualizado = await actualizarRol(
+    usuarioId,
+    args.rol.toLowerCase() as 'admin' | 'barista' | 'mozo' | 'cliente',
+  );
+
+  if (!actualizado) {
+    throw new GraphQLError('El usuario no existe', {
+      extensions: { code: 'NOT_FOUND' },
+    });
+  }
+
+  return {
+    id: String(actualizado.id),
+    usuario: actualizado.username,
+    rol: actualizado.rol.toUpperCase() as RolGraphql,
+  };
+},
+
   probarConexion: operacionPendiente,
+
 } satisfies MutationResolvers<ContextoGraphql>;
