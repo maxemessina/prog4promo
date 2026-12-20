@@ -8,3 +8,7 @@ generates:
       useTypeImports: true
       contextType: ../contexto#ContextoGraphql
       defaultScalarType: unknown
+      mappers:
+        Pedido: ../../tipos#Pedido as PedidoDb
+        ItemPedido: ../../tipos#PedidoItem as PedidoItemDb
+        Mesa: ../resolvers/pedido#MesaOrigen

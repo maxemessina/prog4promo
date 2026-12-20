@@ -16,6 +16,10 @@ import {
   autenticar,
   cambiarRol as actualizarRol,
 } from '../../services/usuarios.service';
+import {
+  hostPermitido,
+  probarConexion as ejecutarPruebaConexion,
+} from '../../services/conexion.service';
 
 export const mutationResolvers = {
   login: async (_parent, args, contexto) => {
@@ -156,6 +160,32 @@ export const mutationResolvers = {
   };
 },
 
-  probarConexion: operacionPendiente,
+  probarConexion: async (_parent, args, contexto) => {
+  const usuario = contexto.sesion?.usuario;
 
+  if (!usuario) {
+    throw new GraphQLError('Debés iniciar sesión para probar la conexión', {
+      extensions: { code: 'UNAUTHENTICATED' },
+    });
+  }
+
+  if (usuario.rol !== 'admin') {
+    throw new GraphQLError('No tenés permisos para probar la conexión', {
+      extensions: { code: 'FORBIDDEN' },
+    });
+  }
+
+  if (!hostPermitido(args.host)) {
+    throw new GraphQLError('El servidor indicado no está permitido', {
+      extensions: { code: 'BAD_USER_INPUT' },
+    });
+  }
+
+  try {
+    const resultado = await ejecutarPruebaConexion(args.host);
+    return resultado.error === null;
+  } catch {
+    return false;
+  }
+},
 } satisfies MutationResolvers<ContextoGraphql>;
