@@ -1,6 +1,9 @@
 import path from 'path';
 import express from 'express';
 import helmet from 'helmet';
+import { createHandler } from 'graphql-http/lib/use/express';
+import { schema } from './graphql/schema';
+import { root } from './graphql/resolvers';
 
 import config from './config';
 import { rutaNoEncontrada, manejadorErrores } from './middleware/errores';
@@ -12,6 +15,7 @@ import reportesRoutes from './routes/reportes.routes';
 import comentariosRoutes from './routes/comentarios.routes';
 import adminRoutes from './routes/admin.routes';
 import debugRoutes from './routes/debug.routes';
+
 
 const app = express();
 
@@ -52,7 +56,11 @@ app.use('/api/reportes', reportesRoutes);
 app.use('/api/comentarios', comentariosRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/_diagnostico', debugRoutes);
-
+// API GraphQL del catálogo (consultas de solo lectura).
+app.use('/graphql', createHandler({
+  schema,
+  rootValue: root,
+}));
 app.use('/api', rutaNoEncontrada);
 
 app.use(manejadorErrores);
