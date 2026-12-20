@@ -51,9 +51,13 @@ export async function autenticar(username: string, password: string): Promise<Us
   return usuario;
 }
 
-/** Lista todos los usuarios (para el panel de administración). */
-export async function listar(): Promise<Usuario[]> {
-  const { rows } = await db.query<Usuario>('SELECT * FROM usuarios ORDER BY id');
+/** Lista usuarios con un límite (para el panel de administración). */
+export async function listar(limite = 20): Promise<Usuario[]> {
+  const { rows } = await db.query<Usuario>(
+    'SELECT * FROM usuarios ORDER BY id LIMIT $1',
+    [limite],
+  );
+
   return rows;
 }
 

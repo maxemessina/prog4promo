@@ -160,5 +160,28 @@ describe('Administración GraphQL: Query.usuarios', () => {
     );
 
     expect(usuariosService.listar).toHaveBeenCalledOnce();
+    expect(usuariosService.listar).toHaveBeenCalledWith(20);
+
   });
+  it('permite indicar un límite de usuarios', async () => {
+  await iniciarSesion('admin');
+
+  vi.mocked(usuariosService.listar).mockResolvedValue(
+    usuariosRegistrados,
+  );
+
+  const respuesta = await agente.post('/graphql').send({
+    query: `query {
+      usuarios(limit: 5) {
+        id
+        usuario
+        rol
+      }
+    }`,
+  });
+
+  expect(respuesta.body.errors).toBeUndefined();
+  expect(respuesta.body.data.usuarios).toHaveLength(2);
+  expect(usuariosService.listar).toHaveBeenCalledWith(5);
+});
 });

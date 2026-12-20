@@ -65,8 +65,8 @@ export const queryResolvers = {
     });
   }
 
-  const usuarios = await listarUsuarios();
   const limite = args.limit ?? 20;
+const usuarios = await listarUsuarios(limite);
 
   return usuarios.slice(0, limite).map((usuario) => ({
     id: String(usuario.id),
