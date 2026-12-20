@@ -1,13 +1,90 @@
+import { GraphQLError } from 'graphql';
+import { crear as crearComentario } from '../../services/comentarios.service';
+
 import type { ContextoGraphql } from '../contexto';
-import type { MutationResolvers } from '../generated/resolvers-types';
+import type {
+  MutationResolvers,
+  Rol as RolGraphql,
+} from '../generated/resolvers-types';
+import { crearSesion, destruirSesion } from '../../middleware/sesion';
+import { autenticar } from '../../services/usuarios.service';
 import { operacionPendiente } from './pendiente';
 
 export const mutationResolvers = {
-  login: operacionPendiente,
-  logout: operacionPendiente,
+  login: async (_parent, args, contexto) => {
+    const usuario = await autenticar(args.usuario, args.contrasena);
+
+    if (!usuario) {
+      throw new GraphQLError('Usuario o contraseña incorrectos', {
+        extensions: { code: 'UNAUTHENTICATED' },
+      });
+    }
+
+    crearSesion(contexto.req, contexto.res, {
+      id: usuario.id,
+      username: usuario.username,
+      rol: usuario.rol,
+      nombre: usuario.nombre,
+    });
+
+    return {
+      id: String(usuario.id),
+      usuario: usuario.username,
+      rol: usuario.rol.toUpperCase() as RolGraphql,
+    };
+  },
+
+  logout: (_parent, _args, contexto) => {
+    destruirSesion(contexto.req);
+    contexto.res.clearCookie('sid', { path: '/' });
+
+    return true;
+  },
+
   crearPedido: operacionPendiente,
   cambiarEstadoPedido: operacionPendiente,
-  crearResena: operacionPendiente,
+ crearResena: async (_parent, args, contexto) => {
+  const usuario = contexto.sesion?.usuario;
+
+  if (!usuario) {
+    throw new GraphQLError('Debés iniciar sesión para crear una reseña', {
+      extensions: { code: 'UNAUTHENTICATED' },
+    });
+  }
+
+  if (
+    args.texto.trim().length === 0 ||
+    args.texto.length > 500
+  ) {
+    throw new GraphQLError('El texto debe tener entre 1 y 500 caracteres', {
+      extensions: { code: 'BAD_USER_INPUT' },
+    });
+  }
+
+  if (
+    !Number.isInteger(args.puntaje) ||
+    args.puntaje < 1 ||
+    args.puntaje > 5
+  ) {
+    throw new GraphQLError('El puntaje debe ser un entero entre 1 y 5', {
+      extensions: { code: 'BAD_USER_INPUT' },
+    });
+  }
+
+  const comentario = await crearComentario({
+    autor: usuario.nombre ?? usuario.username,
+    texto: args.texto,
+    calificacion: args.puntaje,
+  });
+
+  return {
+  id: String(comentario.id),
+  autor: usuario.nombre ?? usuario.username,
+  texto: args.texto,
+  puntaje: args.puntaje,
+  creadaEn: comentario.creado_en.toISOString(),
+};
+},
   cambiarRol: operacionPendiente,
   probarConexion: operacionPendiente,
 } satisfies MutationResolvers<ContextoGraphql>;
