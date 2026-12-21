@@ -339,3 +339,36 @@ describe('Frontend público - CA-10: Publicación de reseñas', () => {
     expect(enviarReseña).not.toContain('resena-autor');
   });
 });
+
+describe('Frontend público - CA-11: Conservación del formulario ante error', () => {
+  it('muestra el error y conserva los datos si falla la publicación', () => {
+    const codigo = readFileSync(
+      path.join(process.cwd(), 'src/public/js/app.js'),
+      'utf-8',
+    );
+
+    const inicio = codigo.indexOf('async function enviarReseña(');
+    const fin = codigo.indexOf('function init()', inicio);
+
+    expect(inicio).toBeGreaterThanOrEqual(0);
+    expect(fin).toBeGreaterThan(inicio);
+
+    const funcion = codigo.slice(inicio, fin);
+    const posicionTry = funcion.indexOf('try {');
+    const posicionCatch = funcion.indexOf('catch (error)');
+
+    expect(posicionTry).toBeGreaterThanOrEqual(0);
+    expect(posicionCatch).toBeGreaterThan(posicionTry);
+
+    const exito = funcion.slice(posicionTry, posicionCatch);
+    const error = funcion.slice(posicionCatch);
+
+    expect(exito).toContain('feedback.className = "form-feedback is-ok"');
+    expect(exito).toContain('$("#form-resena").reset()');
+
+    expect(error).toContain('feedback.className = "form-feedback is-error"');
+    expect(error).toContain('No se pudo publicar:');
+    expect(error).not.toContain('$("#form-resena").reset()');
+    expect(error).not.toContain('cargarReseñas()');
+  });
+});
