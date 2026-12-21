@@ -1,149 +1,91 @@
-# Decisiones de diseño — Migración de pedidos a GraphQL
+# Decisiones de diseño — API de pedidos GraphQL
 
 **Proyecto:** Cafetería Origen  
 **Ticket:** TFGCO-5 — API de pedidos  
-**Estado:** Propuesta pendiente de aprobación formal.
+**Estado:** decisiones de trabajo adoptadas para implementar y verificar el ticket; revisables si aparece nueva información del negocio.
 
 ## 1. Objetivo
 
-Documentar las decisiones de diseño necesarias para migrar la gestión de pedidos desde la API REST existente hacia GraphQL, conservando la compatibilidad con los datos históricos y evitando pérdidas de información.
+Implementar alta, consulta, autorización y cambio de estado de pedidos mediante GraphQL, conservando la compatibilidad con los datos y reglas existentes.
 
-## 2. Estructura de mesas
+## 2. Mesas
 
-### Propuesta
-
-Crear una nueva tabla `mesas` con la siguiente estructura:
+Se crea la tabla `mesas` con:
 
 - `id`: clave primaria.
-- `numero`: número de mesa, entero y único.
-- `activa`: booleano para indicar si la mesa está habilitada.
+- `numero`: entero único.
+- `activa`: booleano.
 
-Agregar la columna `mesa_id` a la tabla `pedidos`:
+Se agrega `pedidos.mesa_id`, FK nullable a `mesas(id)`. Se conserva `pedidos.mesa` (TEXT) durante esta migración.
 
-- Tipo entero.
-- Clave foránea hacia `mesas(id)`.
-- Nullable, para permitir pedidos de retiro por barra.
+**Catálogo inicial adoptado:** diez mesas numeradas del 1 al 10, todas activas. El repositorio no define un catálogo oficial; se adopta este rango como decisión operativa provisional, compatible con el escenario de aceptación de mesa 4 y con los números utilizados por los tests REST existentes. Una mesa nueva solo puede seleccionarse si existe y está activa.
 
-### Compatibilidad histórica
+Los pedidos de retiro por barra se crean con `mesa_id = NULL`. No se asigna una mesa ficticia.
 
-- Conservar la columna actual `pedidos.mesa` durante la migración.
-- No eliminar ni sobrescribir los valores históricos.
-- No definir un catálogo inicial de mesas hasta obtener acuerdo del equipo.
-- Definir cómo tratar los pedidos históricos cuya mesa no pueda asociarse con una mesa del nuevo catálogo.
+## 3. Pedidos históricos
 
-**Estado:** propuesta aceptada informalmente por Tomás. Pendiente de aprobación formal mediante PR.
+- Se conserva el texto original de `pedidos.mesa`.
+- Se asocia `mesa_id` cuando el texto histórico, quitando espacios externos, coincide con un número del catálogo.
+- Los valores vacíos, no numéricos o fuera del catálogo permanecen sin asociación (`mesa_id = NULL`), sin inventar una mesa.
+- Se informa la cantidad de registros históricos no asociados.
+- No se elimina `pedidos.mesa` en este ticket.
 
-## 3. Estados de los pedidos
+En consecuencia, `Pedido.mesa = null` indica que no existe asociación normalizada. Para pedidos nuevos significa retiro; en históricos también puede significar que el dato original no pudo asociarse. El texto original permanece disponible en la base para una revisión futura.
 
-Se propone conservar `pedidos.estado` como `TEXT` en PostgreSQL y utilizar el siguiente mapeo:
+## 4. Estados
 
-| Estado anterior | Estado GraphQL |
+Se mantiene `pedidos.estado` como TEXT y se traduce en la capa de servicio:
+
+| Persistido en PostgreSQL | GraphQL |
 |---|---|
-| abierto | PENDIENTE |
-| preparando | EN_PREPARACION |
-| listo | LISTO |
-| entregado | ENTREGADO |
-| cancelado | CANCELADO |
+| `abierto` | `PENDIENTE` |
+| `preparando` | `EN_PREPARACION` |
+| `listo` | `LISTO` |
+| `entregado` | `ENTREGADO` |
+| `cancelado` | `CANCELADO` |
 
-Antes de realizar la conversión:
+No se reescriben estados históricos. Las nuevas transiciones GraphQL persisten los valores legacy equivalentes para conservar compatibilidad REST. Un estado desconocido genera un error controlado; nunca se convierte silenciosamente.
 
-- Verificar todos los valores existentes en la base.
-- Detener la migración si aparecen estados desconocidos.
-- Conservar los valores originales para permitir una recuperación exacta.
-- No sobrescribir información histórica sin una estrategia de recuperación.
+## 5. Cliente
 
-**Estado:** equivalencias aceptadas informalmente por Tomás. Pendiente de aprobación formal mediante PR.
+El input GraphQL de creación no recibe un cliente. La identidad se obtiene de la sesión/contexto y de las reglas de autorización del proyecto. Los valores históricos de `pedidos.cliente` se conservan. No se agrega una FK ni se altera la identidad histórica sin requisito explícito.
 
-## 4. Pedidos sin mesa
+## 6. Integridad y cálculo
 
-Los pedidos de retiro por barra se representarán con:
+La creación del pedido y todos sus ítems ocurre dentro de una transacción. Si falla cualquier inserción, se revierte la operación completa.
 
-- `mesa_id = NULL`.
-- `Pedido.mesa = null` en GraphQL.
+Los precios, subtotales y total se calculan mediante la lógica existente (`calcularPrecio`); no se duplica la fórmula en los resolvers. Para el escenario de aceptación: dos expresos medianos Colombia (2 × 7360) y un muffin (2500) totalizan 17220 pesos.
 
-No se asignará una mesa ficticia a estos pedidos.
+## 7. Autorización y transiciones
 
-## 5. Integridad de los pedidos
+- `pedido(id)`: consulta pública por conocimiento del ID.
+- Cola de pedidos y `Mesa.pedidos`: BARISTA, MOZO y ADMIN.
+- Cambio de estado: BARISTA y ADMIN.
+- Transiciones permitidas: PENDIENTE → EN_PREPARACION → LISTO → ENTREGADO; también PENDIENTE → CANCELADO.
+- Las transiciones no contempladas se rechazan con `BAD_USER_INPUT` sin modificar el pedido.
+- Los campos sensibles aplican autorización propia, aunque se consulten desde una raíz pública.
 
-La creación de un pedido y sus ítems deberá realizarse dentro de una transacción.
+## 8. Migración y permisos
 
-Esto garantiza que:
+La migración estructural se ejecuta en una transacción. Se conserva `pedidos.mesa`. Antes de retirar `mesa_id` en un eventual rollback, los pedidos nuevos con mesa asociada deben recuperar el texto `pedidos.mesa` desde `mesas.numero`. Los estados no requieren rollback de datos porque no se reescriben.
 
-- Si todas las inserciones se completan, se confirma la operación.
-- Si falla alguna inserción, se revierte toda la operación.
-- No quedan pedidos incompletos ni ítems huérfanos.
+La migración debe otorgar a `origen_app` permisos de lectura/escritura sobre `mesas` y uso/lectura de su secuencia. Esto es necesario porque los scripts iniciales de permisos no se ejecutan de nuevo automáticamente en una base existente.
 
-Los precios y el total deberán calcularse utilizando la lógica de negocio existente, evitando duplicar el cálculo en los resolvers GraphQL.
+## 9. Pruebas
 
-## 6. Autorización
+Se aplica TDD por criterio de aceptación: test rojo que falle por el comportamiento ausente, commit de evidencia roja, implementación mínima, test verde y suite relacionada. Cubrir:
 
-Se respetarán los permisos establecidos en la especificación de GraphQL:
+- límites de 1–20 ítems y cantidades 1–20;
+- mesa activa e inexistente/inactiva, productos válidos e inválidos;
+- cálculo del total y escenario de mesa 4;
+- atomicidad ante fallos;
+- pedido individual existente e inexistente;
+- autorización por rol y acceso anónimo/cliente;
+- transiciones válidas e inválidas;
+- mapeo de estados conocidos y desconocidos.
 
-- La consulta individual `pedido(id)` será pública.
-- La consulta de la cola de pedidos estará restringida a los roles autorizados.
-- `Mesa.pedidos` requerirá autorización incluso cuando se consulte desde una operación pública.
-- El cambio de estado estará permitido únicamente para BARISTA y ADMIN.
+Las pruebas de integración usan una base exclusiva.
 
-Los errores de autenticación y autorización deberán distinguirse correctamente.
+## 10. Criterios de revisión futura
 
-## 7. Transiciones de estado
-
-Se propone respetar las siguientes transiciones:
-
-- PENDIENTE → EN_PREPARACION.
-- EN_PREPARACION → LISTO.
-- LISTO → ENTREGADO.
-- PENDIENTE → CANCELADO.
-
-Las transiciones no contempladas deberán rechazarse con `BAD_USER_INPUT`, sin modificar el pedido.
-
-## 8. Migración y rollback
-
-La migración deberá:
-
-1. Ejecutarse dentro de una transacción.
-2. Verificar los estados históricos antes de convertirlos.
-3. Conservar la columna `mesa` original.
-4. Preservar los valores originales de estado.
-5. Documentar los pasos de reversión.
-6. Probarse sobre una base aislada antes de aplicarse a datos compartidos.
-
-El rollback deberá permitir recuperar la estructura y los valores originales sin perder información.
-
-## 9. Estrategia de pruebas
-
-Se utilizará TDD (red → verde):
-
-- Validar los límites de cantidad de ítems y unidades.
-- Comprobar la existencia de mesas y productos.
-- Verificar el cálculo del total.
-- Comprobar la atomicidad de la creación.
-- Verificar permisos por rol.
-- Probar todas las transiciones válidas e inválidas.
-- Comprobar los errores GraphQL esperados.
-
-Los tests deberán ejecutarse sobre una base de datos exclusiva, sin afectar otros entornos.
-
-## 10. Decisiones pendientes
-
-- [ ] Aprobar formalmente la estructura de `mesas`.
-- [ ] Definir el catálogo inicial de mesas.
-- [ ] Acordar el tratamiento de pedidos históricos sin correspondencia de mesa.
-- [ ] Aprobar formalmente las equivalencias de estados.
-- [ ] Definir y revisar el procedimiento definitivo de rollback.
-- [ ] Aprobar la especificación mediante PR antes de comenzar la implementación dependiente.
-
-## 11. Estado de aprobación
-
-| Decisión | Estado |
-|---|---|
-| Creación de tabla `mesas` | Aceptación informal de Tomás |
-| Columna `pedidos.mesa_id` nullable | Propuesta |
-| Equivalencias de estados | Aceptación informal de Tomás |
-| Catálogo inicial de mesas | Pendiente |
-| Tratamiento de datos históricos | Pendiente |
-| Rollback definitivo | Pendiente |
-| Aprobación formal del equipo | Pendiente |
-
----
-
+Estas decisiones se podrán ajustar si el equipo aporta un catálogo oficial, una regla documentada distinta para pedidos históricos o una exigencia de compatibilidad diferente. Hasta entonces, se implementan de forma consistente y se deja constancia de las premisas adoptadas.

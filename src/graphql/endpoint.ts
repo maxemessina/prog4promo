@@ -10,6 +10,7 @@ import { crearContexto, type ContextoGraphql } from './contexto';
 import type { Resolvers } from './generated/resolvers-types';
 import { mutationResolvers } from './resolvers/mutation';
 import { queryResolvers } from './resolvers/query';
+import { mesaResolvers } from './resolvers/mesa';
 import { formatearError, limitarAlias, limitarProfundidad } from './seguridad';
 
 const typeDefs = readFileSync(path.join(__dirname, 'schema.graphql'), 'utf8');
@@ -17,6 +18,7 @@ const typeDefs = readFileSync(path.join(__dirname, 'schema.graphql'), 'utf8');
 const resolvers = {
   Query: queryResolvers,
   Mutation: mutationResolvers,
+  Mesa: mesaResolvers,
 } satisfies Resolvers<ContextoGraphql>;
 
 const server = new ApolloServer<ContextoGraphql>({
