@@ -13,8 +13,9 @@
     "test:graphql:infra": "vitest run tests/graphql-infra.test.ts",
     "test:graphql": "vitest run --maxWorkers=1 tests/graphql- tests/csrf-middleware.test.ts",
     "test:seguridad": "node --import tsx --test --test-concurrency=1 tests/seguridad.test.ts tests/seguridad-login.test.ts tests/seguridad-fuerza-bruta.test.ts",
-    "test:todo": "npm test && npm run test:seguridad && npm run test:graphql",
-    "check:security": "node --import tsx scripts/check-security.ts"
+    "test:todo": "npm test && npm run test:seguridad && npm run test:e2e",
+    "check:security": "node --import tsx scripts/check-security.ts",
+    "test:e2e": "playwright test"
   },
   "engines": {
     "node": ">=22.20.0"
@@ -36,9 +37,10 @@
     "@graphql-codegen/cli": "6.3.1",
     "@graphql-codegen/typescript": "5.0.10",
     "@graphql-codegen/typescript-resolvers": "5.1.8",
+    "@playwright/test": "^1.66.1",
     "@types/bcryptjs": "^2.4.6",
     "@types/express": "^4.17.21",
-    "@types/node": "^22.10.0",
+    "@types/node": "^22.20.8",
     "@types/pg": "^8.11.10",
     "@types/supertest": "^6.0.2",
     "supertest": "^7.3.2",
