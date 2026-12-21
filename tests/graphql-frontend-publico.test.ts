@@ -96,3 +96,20 @@ describe('Frontend público - CA-1: Operaciones centralizadas', () => {
     expect(cabeceras.get('X-CSRF-Token')).toBe(token);
   });
 });
+
+describe('Frontend público - CA-2: Cliente único', () => {
+  it('no realiza solicitudes HTTP propias y utiliza el cliente GraphQL central', () => {
+    const rutaApp = path.resolve(
+      process.cwd(),
+      'src/public/js/app.js',
+    );
+
+    const codigo = readFileSync(rutaApp, 'utf8');
+
+    expect(codigo).not.toMatch(/\bfetch\s*\(/);
+    expect(codigo).not.toMatch(/\bXMLHttpRequest\b/);
+    expect(codigo).not.toMatch(/\bapi\s*\(/);
+    expect(codigo).not.toMatch(/\bpostJSON\s*\(/);
+    expect(codigo).toMatch(/window\.consultar\s*\(/);
+  });
+});
