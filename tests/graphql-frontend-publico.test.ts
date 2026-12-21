@@ -278,3 +278,64 @@ describe('Frontend público - CA-8: Finalización del pedido', () => {
     expect(exito).toContain('renderCarrito()');
   });
 });
+
+describe('Frontend público - CA-9: Consulta pública de reseñas', () => {
+  it('consulta reseñas con GraphQL y muestra contenido de forma segura', () => {
+    const rutaApp = path.resolve(
+      process.cwd(),
+      'src/public/js/app.js',
+    );
+
+    const codigo = readFileSync(rutaApp, 'utf8');
+
+    const inicio = codigo.indexOf('function cargarReseñas()');
+    const fin = codigo.indexOf('async function enviarReseña(', inicio);
+
+    expect(inicio).toBeGreaterThanOrEqual(0);
+    expect(fin).toBeGreaterThan(inicio);
+
+    const cargarReseñas = codigo.slice(inicio, fin);
+
+    expect(cargarReseñas).toContain('query ResenasPublicas');
+    expect(cargarReseñas).toContain('resenas {');
+    expect(cargarReseñas).toContain('autor');
+    expect(cargarReseñas).toContain('texto');
+    expect(cargarReseñas).toContain('puntaje');
+
+    expect(cargarReseñas).toContain(
+      'Todavía no hay reseñas. ¡Sé el primero!',
+    );
+
+    expect(cargarReseñas).toContain('autor.textContent = c.autor');
+    expect(cargarReseñas).toContain('texto.textContent = c.texto');
+    expect(cargarReseñas).not.toContain('innerHTML');
+  });
+});
+
+describe('Frontend público - CA-10: Publicación de reseñas', () => {
+  it('publica reseñas mediante GraphQL sin enviar el autor', () => {
+    const rutaApp = path.resolve(
+      process.cwd(),
+      'src/public/js/app.js',
+    );
+
+    const codigo = readFileSync(rutaApp, 'utf8');
+
+    const inicio = codigo.indexOf('async function enviarReseña(');
+    const fin = codigo.indexOf('function init()', inicio);
+
+    expect(inicio).toBeGreaterThanOrEqual(0);
+    expect(fin).toBeGreaterThan(inicio);
+
+    const enviarReseña = codigo.slice(inicio, fin);
+
+    expect(enviarReseña).toContain('mutation CrearResenaPublica');
+    expect(enviarReseña).toContain('crearResena(texto: $texto, puntaje: $puntaje)');
+    expect(enviarReseña).toContain('texto: texto');
+    expect(enviarReseña).toContain('puntaje: puntaje');
+    expect(enviarReseña).toContain('window.consultar(consulta');
+
+    expect(enviarReseña).not.toContain('autor:');
+    expect(enviarReseña).not.toContain('resena-autor');
+  });
+});
