@@ -13,6 +13,7 @@ import type {
 } from '../generated/resolvers-types';
 import { EstadoPedido, TipoProducto } from '../generated/resolvers-types';
 import { operacionPendiente } from './pendiente';
+import { listar as listarProductos, obtener as obtenerProducto } from '../../services/catalogo.service';
 
 interface PedidoRow {
   id: number;
@@ -72,7 +73,40 @@ function mapEstadoFiltro(
       return 'cancelado';
   }
 }
+function mapProductoGraphql(producto: Awaited<ReturnType<typeof listarProductos>>[number]): Producto {
+  let tipo: TipoProducto;
 
+  switch (producto.tipo) {
+    case 'espresso':
+      tipo = TipoProducto.Expreso;
+      break;
+    case 'filtrado':
+      tipo = TipoProducto.Filtrado;
+      break;
+    case 'pasteleria':
+      tipo = TipoProducto.Pasteleria;
+      break;
+    default:
+      throw new GraphQLError('Datos internos inconsistentes.', {
+        extensions: { code: 'INTERNAL_SERVER_ERROR' },
+      });
+  }
+
+  return {
+    id: String(producto.id),
+    tipo,
+    nombre: producto.nombre,
+    tamanio: producto.tamano,
+    gramosCafe: producto.gramos,
+    variedad: producto.variedad === null
+      ? null
+      : {
+          nombre: producto.variedad,
+          descripcion: NOTAS_ORIGEN[producto.variedad as Variedad],
+        },
+    precio: producto.precio,
+  };
+}
 function mapPedidoRow(row: PedidoRow): Pedido {
   let mesa = null;
   if (row.mesa_id !== null && row.mesa_numero !== null) {
@@ -158,8 +192,48 @@ function agregarItemPedido(pedido: Pedido, row: PedidoRow): void {
 }
 
 export const queryResolvers = {
-  productos: operacionPendiente,
-  producto: operacionPendiente,
+ productos: async (_parent, { filtro, limit }) => {
+  let tipo: string | undefined;
+
+  switch (filtro?.tipo) {
+    case TipoProducto.Expreso:
+      tipo = 'espresso';
+      break;
+    case TipoProducto.Filtrado:
+      tipo = 'filtrado';
+      break;
+    case TipoProducto.Pasteleria:
+      tipo = 'pasteleria';
+      break;
+  }
+
+  const productos = await listarProductos({
+    tipo,
+    variedad: filtro?.origen ?? undefined,
+    q: filtro?.texto ?? undefined,
+  });
+
+  return productos
+    .filter((producto) =>
+      filtro?.precioMax == null || producto.precio <= filtro.precioMax
+    )
+    .slice(0, limit ?? 20)
+    .map(mapProductoGraphql);
+},
+
+producto: async (_parent, { id }) => {
+  const idNumerico = Number(id);
+
+  if (!Number.isSafeInteger(idNumerico) || idNumerico <= 0) {
+    throw new GraphQLError('ID de producto inválido.', {
+      extensions: { code: 'BAD_USER_INPUT' },
+    });
+  }
+
+  const producto = await obtenerProducto(idNumerico);
+
+  return producto ? mapProductoGraphql(producto) : null;
+},
 
   pedido: async (_parent, { id }) => {
     if (!/^\d+$/.test(id)) {
