@@ -186,3 +186,32 @@ describe('Frontend público - CA-5: Carrito y persistencia', () => {
     expect(codigo).toContain('total += subtotal');
   });
 });
+
+describe('Frontend público - CA-6: Creación de pedidos', () => {
+  it('envía pedidos mediante crearPedido con mesa e ítems y muestra confirmación', () => {
+    const rutaApp = path.resolve(
+      process.cwd(),
+      'src/public/js/app.js',
+    );
+
+    const codigo = readFileSync(rutaApp, 'utf8');
+
+    const inicio = codigo.indexOf('async function enviarPedido(');
+    const fin = codigo.indexOf('async function enviarReseña(', inicio);
+
+    expect(inicio).toBeGreaterThanOrEqual(0);
+    expect(fin).toBeGreaterThan(inicio);
+
+    const enviarPedido = codigo.slice(inicio, fin);
+
+    expect(enviarPedido).toContain('mutation CrearPedidoPublico');
+    expect(enviarPedido).toContain('crearPedido(input: $input)');
+    expect(enviarPedido).toContain('mesaId: mesaId');
+    expect(enviarPedido).toContain('productoId: item.id');
+    expect(enviarPedido).toContain('cantidad: item.cantidad');
+    expect(enviarPedido).toContain('window.consultar(consulta, { input: input })');
+    expect(enviarPedido).toContain('pedido.id');
+    expect(enviarPedido).toContain('pedido.total');
+    expect(enviarPedido).toContain('¡Pedido #');
+  });
+});
