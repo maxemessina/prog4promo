@@ -113,3 +113,27 @@ describe('Frontend público - CA-2: Cliente único', () => {
     expect(codigo).toMatch(/window\.consultar\s*\(/);
   });
 });
+
+describe('Frontend público - CA-3: Catálogo y filtros', () => {
+  it('consulta productos mediante GraphQL con los filtros compatibles con el SDL', () => {
+    const rutaApp = path.resolve(
+      process.cwd(),
+      'src/public/js/app.js',
+    );
+
+    const codigo = readFileSync(rutaApp, 'utf8');
+
+    expect(codigo).toContain('query ProductosPublicos');
+    expect(codigo).toMatch(/productos\s*\(\s*filtro:\s*\$filtro\s*\)/);
+    expect(codigo).toContain('FiltroProductos');
+
+    expect(codigo).toContain("espresso: 'EXPRESO'");
+    expect(codigo).toContain("filtrado: 'FILTRADO'");
+    expect(codigo).toContain("pasteleria: 'PASTELERIA'");
+
+    expect(codigo).toContain('filtro.origen = estado.variedad');
+    expect(codigo).toContain('filtro.texto = estado.q');
+
+    expect(codigo).toContain('window.consultar(consulta, { filtro: filtro })');
+  });
+});
