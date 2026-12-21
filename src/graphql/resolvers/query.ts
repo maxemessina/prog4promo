@@ -1,26 +1,332 @@
-import type { ContextoGraphql } from '../contexto';
-import type { QueryResolvers } from '../generated/resolvers-types';
-import { operacionPendiente } from './pendiente';
-import type { Rol as RolGraphql } from '../generated/resolvers-types';
+import { GraphQLError } from 'graphql';
+
+import { calcularPrecio, NOTAS_ORIGEN } from '../../catalogo';
+import { pool } from '../../db';
 import { listar as listarComentarios } from '../../services/comentarios.service';
+import type { Numerico, Variedad } from '../../tipos';
+import type { ContextoGraphql } from '../contexto';
+import type {
+  Pedido,
+  Producto,
+  QueryResolvers,
+  Rol as RolGraphql,
+} from '../generated/resolvers-types';
+import { EstadoPedido, TipoProducto } from '../generated/resolvers-types';
+import { operacionPendiente } from './pendiente';
+
+interface PedidoRow {
+  id: number;
+  mesa_id: number | null;
+  mesa_numero: number | null;
+  estado: string;
+  total: Numerico;
+  creado_en: Date;
+  item_id: number | null;
+  producto_id: number | null;
+  cantidad: number | null;
+  precio_unitario: Numerico | null;
+  producto_nombre: string | null;
+  producto_tipo: string | null;
+  producto_variedad: string | null;
+  producto_tamano: string | null;
+  producto_gramos: number | null;
+  producto_precio_base: Numerico | null;
+  producto_precio_por_gramo: Numerico | null;
+}
+
+function mapEstadoPersistido(estado: string): EstadoPedido {
+  switch (estado) {
+    case 'abierto':
+      return EstadoPedido.Pendiente;
+    case 'preparando':
+      return EstadoPedido.EnPreparacion;
+    case 'listo':
+      return EstadoPedido.Listo;
+    case 'entregado':
+      return EstadoPedido.Entregado;
+    case 'cancelado':
+      return EstadoPedido.Cancelado;
+    default:
+      throw new GraphQLError('Datos internos inconsistentes.', {
+        extensions: { code: 'INTERNAL_SERVER_ERROR' },
+      });
+  }
+}
+
+function mapEstadoFiltro(
+  estado: EstadoPedido | null | undefined,
+): string | null {
+  switch (estado) {
+    case undefined:
+    case null:
+      return null;
+    case EstadoPedido.Pendiente:
+      return 'abierto';
+    case EstadoPedido.EnPreparacion:
+      return 'preparando';
+    case EstadoPedido.Listo:
+      return 'listo';
+    case EstadoPedido.Entregado:
+      return 'entregado';
+    case EstadoPedido.Cancelado:
+      return 'cancelado';
+  }
+}
+
+function mapPedidoRow(row: PedidoRow): Pedido {
+  let mesa = null;
+  if (row.mesa_id !== null && row.mesa_numero !== null) {
+    mesa = {
+      id: String(row.mesa_id),
+      numero: row.mesa_numero,
+      pedidos: [],
+    };
+  }
+
+  return {
+    id: String(row.id),
+    mesa,
+    estado: mapEstadoPersistido(row.estado),
+    items: [],
+    total: Number(row.total),
+    creadoEn: row.creado_en instanceof Date
+      ? row.creado_en.toISOString()
+      : String(row.creado_en),
+  };
+}
+
+function agregarItemPedido(pedido: Pedido, row: PedidoRow): void {
+  if (row.item_id === null || row.producto_id === null) return;
+
+  let tipoProducto: TipoProducto;
+  switch (row.producto_tipo) {
+    case 'espresso':
+      tipoProducto = TipoProducto.Expreso;
+      break;
+    case 'filtrado':
+      tipoProducto = TipoProducto.Filtrado;
+      break;
+    case 'pasteleria':
+      tipoProducto = TipoProducto.Pasteleria;
+      break;
+    default:
+      throw new GraphQLError('Datos internos inconsistentes.', {
+        extensions: { code: 'INTERNAL_SERVER_ERROR' },
+      });
+  }
+
+  let variedad: Producto['variedad'];
+  if (row.producto_variedad === null) {
+    variedad = null;
+  } else {
+    switch (row.producto_variedad) {
+      case 'Brasil':
+      case 'Colombia':
+      case 'Etiopía':
+        variedad = {
+          nombre: row.producto_variedad,
+          descripcion: NOTAS_ORIGEN[row.producto_variedad as Variedad],
+        };
+        break;
+      default:
+        throw new GraphQLError('Datos internos inconsistentes.', {
+          extensions: { code: 'INTERNAL_SERVER_ERROR' },
+        });
+    }
+  }
+
+  const cantidad = row.cantidad ?? 0;
+  const precioUnitario = Number(row.precio_unitario);
+
+  pedido.items.push({
+    cantidad,
+    subtotal: precioUnitario * cantidad,
+    producto: {
+      id: String(row.producto_id),
+      tipo: tipoProducto,
+      nombre: row.producto_nombre ?? '',
+      tamanio: row.producto_tamano,
+      gramosCafe: row.producto_gramos,
+      variedad,
+      precio: calcularPrecio({
+        gramos: row.producto_gramos,
+        precio_por_gramo: row.producto_precio_por_gramo ?? 0,
+        precio_base: row.producto_precio_base ?? 0,
+      }),
+    } satisfies Producto,
+  });
+}
 
 export const queryResolvers = {
   productos: operacionPendiente,
   producto: operacionPendiente,
-  pedido: operacionPendiente,
-  pedidos: operacionPendiente,
+
+  pedido: async (_parent, { id }) => {
+    if (!/^\d+$/.test(id)) {
+      throw new GraphQLError('El identificador del pedido no es válido.', {
+        extensions: { code: 'BAD_USER_INPUT' },
+      });
+    }
+
+    const pedidoId = Number(id);
+    if (
+      !Number.isSafeInteger(pedidoId) ||
+      pedidoId <= 0 ||
+      pedidoId > 2147483647
+    ) {
+      throw new GraphQLError('El identificador del pedido no es válido.', {
+        extensions: { code: 'BAD_USER_INPUT' },
+      });
+    }
+
+    const { rows } = await pool.query<PedidoRow>(
+      `SELECT
+         p.id,
+         p.mesa_id,
+         m.numero AS mesa_numero,
+         p.estado,
+         p.total,
+         p.creado_en,
+         pi.id AS item_id,
+         pi.producto_id,
+         pi.cantidad,
+         pi.precio_unitario,
+         pr.nombre AS producto_nombre,
+         pr.tipo AS producto_tipo,
+         pr.variedad AS producto_variedad,
+         pr.tamano AS producto_tamano,
+         pr.gramos AS producto_gramos,
+         pr.precio_base AS producto_precio_base,
+         pr.precio_por_gramo AS producto_precio_por_gramo
+       FROM pedidos p
+       LEFT JOIN mesas m ON m.id = p.mesa_id
+       LEFT JOIN pedido_items pi ON pi.pedido_id = p.id
+       LEFT JOIN productos pr ON pr.id = pi.producto_id
+       WHERE p.id = $1
+       ORDER BY pi.id`,
+      [pedidoId],
+    );
+
+    if (rows.length === 0) {
+      throw new GraphQLError('Pedido no encontrado.', {
+        extensions: { code: 'NOT_FOUND' },
+      });
+    }
+
+    const pedido = mapPedidoRow(rows[0]);
+    for (const row of rows) {
+      agregarItemPedido(pedido, row);
+    }
+    return pedido;
+  },
+
+  pedidos: async (_parent, { mesaId, estado, limit }, contexto) => {
+    if (!contexto.sesion) {
+      throw new GraphQLError('Necesitás iniciar sesión.', {
+        extensions: { code: 'UNAUTHENTICATED' },
+      });
+    }
+
+    const rol = contexto.sesion.usuario.rol;
+    if (rol !== 'barista' && rol !== 'mozo' && rol !== 'admin') {
+      throw new GraphQLError('No tenés permisos para consultar la cola.', {
+        extensions: { code: 'FORBIDDEN' },
+      });
+    }
+
+    if (
+      mesaId !== null &&
+      mesaId !== undefined &&
+      (
+        !Number.isInteger(mesaId) ||
+        mesaId <= 0 ||
+        mesaId > 2147483647
+      )
+    ) {
+      throw new GraphQLError('El identificador de mesa no es válido.', {
+        extensions: { code: 'BAD_USER_INPUT' },
+      });
+    }
+
+    if (!Number.isInteger(limit) || limit < 1) {
+      throw new GraphQLError('El límite no es válido.', {
+        extensions: { code: 'BAD_USER_INPUT' },
+      });
+    }
+
+    const condiciones = ['1 = 1'];
+    const valores: unknown[] = [];
+
+    if (mesaId !== null && mesaId !== undefined) {
+      valores.push(mesaId);
+      condiciones.push(`p.mesa_id = $${valores.length}`);
+    }
+
+    const estadoPersistido = mapEstadoFiltro(estado);
+    if (estadoPersistido) {
+      valores.push(estadoPersistido);
+      condiciones.push(`p.estado = $${valores.length}`);
+    }
+
+    valores.push(limit);
+    const { rows } = await pool.query<PedidoRow>(
+      `WITH pedidos_seleccionados AS (
+         SELECT p.*, m.numero AS mesa_numero
+         FROM pedidos p
+         LEFT JOIN mesas m ON m.id = p.mesa_id
+         WHERE ${condiciones.join(' AND ')}
+         ORDER BY p.id DESC
+         LIMIT $${valores.length}
+       )
+       SELECT
+         ps.id,
+         ps.mesa_id,
+         ps.mesa_numero,
+         ps.estado,
+         ps.total,
+         ps.creado_en,
+         pi.id AS item_id,
+         pi.producto_id,
+         pi.cantidad,
+         pi.precio_unitario,
+         pr.nombre AS producto_nombre,
+         pr.tipo AS producto_tipo,
+         pr.variedad AS producto_variedad,
+         pr.tamano AS producto_tamano,
+         pr.gramos AS producto_gramos,
+         pr.precio_base AS producto_precio_base,
+         pr.precio_por_gramo AS producto_precio_por_gramo
+       FROM pedidos_seleccionados ps
+       LEFT JOIN pedido_items pi ON pi.pedido_id = ps.id
+       LEFT JOIN productos pr ON pr.id = pi.producto_id
+       ORDER BY ps.id DESC, pi.id`,
+      valores,
+    );
+
+    const pedidos = new Map<number, Pedido>();
+    for (const row of rows) {
+      let pedido = pedidos.get(row.id);
+      if (!pedido) {
+        pedido = mapPedidoRow(row);
+        pedidos.set(row.id, pedido);
+      }
+      agregarItemPedido(pedido, row);
+    }
+
+    return [...pedidos.values()];
+  },
 
   resenas: async (_parent, args) => {
-  const comentarios = await listarComentarios();
+    const comentarios = await listarComentarios();
 
-  return comentarios.slice(0, args.limit).map((comentario) => ({
-    id: String(comentario.id),
-    autor: comentario.autor ?? '',
-    texto: comentario.texto ?? '',
-    puntaje: comentario.calificacion ?? 0,
-    creadaEn: comentario.creado_en.toISOString(),
-  }));
-},
+    return comentarios.slice(0, args.limit).map((comentario) => ({
+      id: String(comentario.id),
+      autor: comentario.autor ?? '',
+      texto: comentario.texto ?? '',
+      puntaje: comentario.calificacion ?? 0,
+      creadaEn: comentario.creado_en.toISOString(),
+    }));
+  },
 
   reportePorOrigen: operacionPendiente,
   usuarios: operacionPendiente,
