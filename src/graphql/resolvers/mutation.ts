@@ -1,16 +1,21 @@
-import type { ContextoGraphql } from '../contexto';
-import { calcularPrecio, NOTAS_ORIGEN } from '../../catalogo';
-import { crearPedidoGraphql } from '../../services/pedidos-graphql.service';
-import { pool } from '../../db';
 import { GraphQLError } from 'graphql';
+
+import { calcularPrecio, NOTAS_ORIGEN } from '../../catalogo';
+import { pool } from '../../db';
+import { crearSesion, destruirSesion } from '../../middleware/sesion';
+import { crear as crearComentario } from '../../services/comentarios.service';
+import { crearPedidoGraphql } from '../../services/pedidos-graphql.service';
+import { autenticar } from '../../services/usuarios.service';
+import type { Numerico, Variedad as VariedadInterna } from '../../tipos';
+import type { ContextoGraphql } from '../contexto';
 import type {
   MutationResolvers,
   Pedido,
   Producto,
+  Rol as RolGraphql,
   Variedad,
 } from '../generated/resolvers-types';
 import { EstadoPedido, TipoProducto } from '../generated/resolvers-types';
-import type { Numerico, Variedad as VariedadInterna } from '../../tipos';
 import { operacionPendiente } from './pendiente';
 
 interface PedidoEstadoRow {
@@ -82,8 +87,35 @@ function transicionPermitida(actual: EstadoPedido, siguiente: EstadoPedido): boo
 }
 
 export const mutationResolvers = {
-  login: operacionPendiente,
-  logout: operacionPendiente,
+  login: async (_parent, args, contexto) => {
+    const usuario = await autenticar(args.usuario, args.contrasena);
+
+    if (!usuario) {
+      throw new GraphQLError('Usuario o contraseña incorrectos', {
+        extensions: { code: 'UNAUTHENTICATED' },
+      });
+    }
+
+    crearSesion(contexto.req, contexto.res, {
+      id: usuario.id,
+      username: usuario.username,
+      rol: usuario.rol,
+      nombre: usuario.nombre,
+    });
+
+    return {
+      id: String(usuario.id),
+      usuario: usuario.username,
+      rol: usuario.rol.toUpperCase() as RolGraphql,
+    };
+  },
+
+  logout: (_parent, _args, contexto) => {
+    destruirSesion(contexto.req);
+    contexto.res.clearCookie('sid', { path: '/' });
+    return true;
+  },
+
   crearPedido: async (_parent, { input }, contexto) => {
     if (!contexto.sesion) {
       throw new GraphQLError('Necesitás iniciar sesión.', {
@@ -178,6 +210,7 @@ export const mutationResolvers = {
       throw error;
     }
   },
+
   cambiarEstadoPedido: async (_parent, { id, estado }, contexto) => {
     if (!contexto.sesion) {
       throw new GraphQLError('Necesitás iniciar sesión.', {
@@ -352,7 +385,7 @@ export const mutationResolvers = {
               pedidos: [],
             }
           : null,
-        estado: estado,
+        estado,
         items,
         total: Number(pedidoRow.total),
         creadoEn: pedidoRow.creado_en instanceof Date
@@ -377,7 +410,43 @@ export const mutationResolvers = {
       conexion.release();
     }
   },
-  crearResena: operacionPendiente,
+
+  crearResena: async (_parent, args, contexto) => {
+    const usuario = contexto.sesion?.usuario;
+
+    if (!usuario) {
+      throw new GraphQLError('Debés iniciar sesión para crear una reseña', {
+        extensions: { code: 'UNAUTHENTICATED' },
+      });
+    }
+
+    if (args.texto.trim().length === 0 || args.texto.length > 500) {
+      throw new GraphQLError('El texto debe tener entre 1 y 500 caracteres', {
+        extensions: { code: 'BAD_USER_INPUT' },
+      });
+    }
+
+    if (!Number.isInteger(args.puntaje) || args.puntaje < 1 || args.puntaje > 5) {
+      throw new GraphQLError('El puntaje debe ser un entero entre 1 y 5', {
+        extensions: { code: 'BAD_USER_INPUT' },
+      });
+    }
+
+    const comentario = await crearComentario({
+      autor: usuario.nombre ?? usuario.username,
+      texto: args.texto,
+      calificacion: args.puntaje,
+    });
+
+    return {
+      id: String(comentario.id),
+      autor: usuario.nombre ?? usuario.username,
+      texto: args.texto,
+      puntaje: args.puntaje,
+      creadaEn: comentario.creado_en.toISOString(),
+    };
+  },
+
   cambiarRol: operacionPendiente,
   probarConexion: operacionPendiente,
 } satisfies MutationResolvers<ContextoGraphql>;

@@ -1,12 +1,15 @@
-import type { ContextoGraphql } from '../contexto';
+import { GraphQLError } from 'graphql';
+
 import { calcularPrecio, NOTAS_ORIGEN } from '../../catalogo';
 import { pool } from '../../db';
+import { listar as listarComentarios } from '../../services/comentarios.service';
 import type { Numerico, Variedad } from '../../tipos';
-import { GraphQLError } from 'graphql';
+import type { ContextoGraphql } from '../contexto';
 import type {
   Pedido,
   Producto,
   QueryResolvers,
+  Rol as RolGraphql,
 } from '../generated/resolvers-types';
 import { EstadoPedido, TipoProducto } from '../generated/resolvers-types';
 import { operacionPendiente } from './pendiente';
@@ -80,7 +83,7 @@ function mapPedidoRow(row: PedidoRow): Pedido {
     };
   }
 
-  const pedido: Pedido = {
+  return {
     id: String(row.id),
     mesa,
     estado: mapEstadoPersistido(row.estado),
@@ -90,8 +93,6 @@ function mapPedidoRow(row: PedidoRow): Pedido {
       ? row.creado_en.toISOString()
       : String(row.creado_en),
   };
-
-  return pedido;
 }
 
 function agregarItemPedido(pedido: Pedido, row: PedidoRow): void {
@@ -159,6 +160,7 @@ function agregarItemPedido(pedido: Pedido, row: PedidoRow): void {
 export const queryResolvers = {
   productos: operacionPendiente,
   producto: operacionPendiente,
+
   pedido: async (_parent, { id }) => {
     if (!/^\d+$/.test(id)) {
       throw new GraphQLError('El identificador del pedido no es válido.', {
@@ -217,6 +219,7 @@ export const queryResolvers = {
     }
     return pedido;
   },
+
   pedidos: async (_parent, { mesaId, estado, limit }, contexto) => {
     if (!contexto.sesion) {
       throw new GraphQLError('Necesitás iniciar sesión.', {
@@ -312,8 +315,31 @@ export const queryResolvers = {
 
     return [...pedidos.values()];
   },
-  resenas: operacionPendiente,
+
+  resenas: async (_parent, args) => {
+    const comentarios = await listarComentarios();
+
+    return comentarios.slice(0, args.limit).map((comentario) => ({
+      id: String(comentario.id),
+      autor: comentario.autor ?? '',
+      texto: comentario.texto ?? '',
+      puntaje: comentario.calificacion ?? 0,
+      creadaEn: comentario.creado_en.toISOString(),
+    }));
+  },
+
   reportePorOrigen: operacionPendiente,
   usuarios: operacionPendiente,
-  yo: operacionPendiente,
+
+  yo: (_parent, _args, contexto) => {
+    const usuario = contexto.sesion?.usuario;
+
+    if (!usuario) return null;
+
+    return {
+      id: String(usuario.id),
+      usuario: usuario.username,
+      rol: usuario.rol.toUpperCase() as RolGraphql,
+    };
+  },
 } satisfies QueryResolvers<ContextoGraphql>;
