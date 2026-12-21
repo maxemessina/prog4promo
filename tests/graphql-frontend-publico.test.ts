@@ -137,3 +137,52 @@ describe('Frontend público - CA-3: Catálogo y filtros', () => {
     expect(codigo).toContain('window.consultar(consulta, { filtro: filtro })');
   });
 });
+
+describe('Frontend público - CA-4: Estados del catálogo', () => {
+  it('diferencia un catálogo vacío de un error de consulta', () => {
+    const rutaApp = path.resolve(
+      process.cwd(),
+      'src/public/js/app.js',
+    );
+
+    const codigo = readFileSync(rutaApp, 'utf8');
+
+    const inicio = codigo.indexOf('async function cargarProductos()');
+    const fin = codigo.indexOf('function renderProductos(', inicio);
+
+    expect(inicio).toBeGreaterThanOrEqual(0);
+    expect(fin).toBeGreaterThan(inicio);
+
+    const cargarProductos = codigo.slice(inicio, fin);
+
+    expect(cargarProductos).toContain('renderProductos(productos)');
+    expect(cargarProductos).toContain('renderErrorProductos(');
+    expect(cargarProductos).not.toContain('renderProductos([])');
+  });
+});
+
+describe('Frontend público - CA-5: Carrito y persistencia', () => {
+  it('permite gestionar productos, calcular importes y persistir el carrito', () => {
+    const rutaApp = path.resolve(
+      process.cwd(),
+      'src/public/js/app.js',
+    );
+
+    const codigo = readFileSync(rutaApp, 'utf8');
+
+    expect(codigo).toContain('var CARRITO_KEY = "origen.carrito"');
+
+    expect(codigo).toContain('function guardarCarrito()');
+    expect(codigo).toContain('localStorage.setItem(CARRITO_KEY');
+    expect(codigo).toContain('function cargarCarrito()');
+    expect(codigo).toContain('localStorage.getItem(CARRITO_KEY)');
+
+    expect(codigo).toContain('function agregarAlCarrito(');
+    expect(codigo).toContain('function cambiarCantidad(');
+    expect(codigo).toContain('function quitarDelCarrito(');
+    expect(codigo).toContain('function renderCarrito(');
+
+    expect(codigo).toContain('item.precio * item.cantidad');
+    expect(codigo).toContain('total += subtotal');
+  });
+});
