@@ -215,3 +215,36 @@ describe('Frontend público - CA-6: Creación de pedidos', () => {
     expect(enviarPedido).toContain('¡Pedido #');
   });
 });
+
+describe('Frontend público - CA-7: Validación y conservación del carrito', () => {
+  it('bloquea pedidos vacíos y conserva el carrito si falla el envío', () => {
+    const rutaApp = path.resolve(
+      process.cwd(),
+      'src/public/js/app.js',
+    );
+
+    const codigo = readFileSync(rutaApp, 'utf8');
+
+    const inicio = codigo.indexOf('async function enviarPedido(');
+    const fin = codigo.indexOf('async function enviarReseña(', inicio);
+
+    expect(inicio).toBeGreaterThanOrEqual(0);
+    expect(fin).toBeGreaterThan(inicio);
+
+    const enviarPedido = codigo.slice(inicio, fin);
+
+    expect(enviarPedido).toContain('estado.carrito.length === 0');
+    expect(enviarPedido).toContain('return;');
+
+    expect(enviarPedido).toContain('catch (error)');
+    expect(enviarPedido).toContain('estado.carrito = []');
+
+    const posicionCatch = enviarPedido.indexOf('catch (error)');
+    const limpiezaCarrito = enviarPedido.indexOf(
+      'estado.carrito = []',
+      posicionCatch,
+    );
+
+    expect(limpiezaCarrito).toBe(-1);
+  });
+});
