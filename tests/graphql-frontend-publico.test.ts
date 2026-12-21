@@ -451,3 +451,37 @@ describe('Frontend público - CA-12: Manejo de errores GraphQL', () => {
       .rejects.toThrow('La respuesta GraphQL no contiene datos.');
   });
 });
+
+describe('Frontend público - CA-13: Conservación del estado y mensajes seguros', () => {
+  const codigo = readFileSync(
+    path.join(process.cwd(), 'src/public/js/app.js'),
+    'utf-8',
+  );
+
+  it('conserva los filtros seleccionados cuando falla la carga del catálogo', () => {
+    const inicio = codigo.indexOf('async function cargarProductos()');
+    const fin = codigo.indexOf('function renderProductos(', inicio);
+    const funcion = codigo.slice(inicio, fin);
+
+    expect(funcion).toContain('catch (error)');
+    expect(funcion).toContain('renderErrorProductos(');
+    expect(funcion).not.toContain('estado.tipo = null');
+    expect(funcion).not.toContain('estado.variedad = null');
+    expect(funcion).not.toContain('estado.q = ""');
+  });
+
+  it('muestra errores de pedidos y reseñas como texto', () => {
+    const inicioPedido = codigo.indexOf('async function enviarPedido(');
+    const finPedido = codigo.indexOf('async function cargarReseñas(', inicioPedido);
+    const pedido = codigo.slice(inicioPedido, finPedido);
+
+    const inicioResena = codigo.indexOf('async function enviarReseña(');
+    const finResena = codigo.indexOf('function init()', inicioResena);
+    const resena = codigo.slice(inicioResena, finResena);
+
+    expect(pedido).toContain('feedback.textContent');
+    expect(resena).toContain('feedback.textContent');
+    expect(pedido).not.toContain('feedback.innerHTML');
+    expect(resena).not.toContain('feedback.innerHTML');
+  });
+});
