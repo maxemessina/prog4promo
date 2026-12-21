@@ -372,3 +372,82 @@ describe('Frontend público - CA-11: Conservación del formulario ante error', (
     expect(error).not.toContain('cargarReseñas()');
   });
 });
+
+describe('Frontend público - CA-12: Manejo de errores GraphQL', () => {
+  const codigo = readFileSync(
+    path.join(process.cwd(), 'src/public/js/graphql.js'),
+    'utf-8',
+  );
+
+  function crearCliente(fetchMock: ReturnType<typeof vi.fn>) {
+    const contexto = {
+      window: {} as { consultar?: (operacion: string) => Promise<unknown> },
+      fetch: fetchMock,
+    };
+
+    vm.runInNewContext(codigo, contexto);
+
+    return contexto.window.consultar!;
+  }
+
+  it('detecta errores GraphQL aunque la respuesta HTTP sea 200', async () => {
+    const consultar = crearCliente(
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          errors: [{ message: 'Error de validación GraphQL' }],
+        }),
+      }),
+    );
+
+    await expect(consultar('query { productos { id } }'))
+      .rejects.toThrow('Error de validación GraphQL');
+  });
+
+  it('informa cuando el servidor responde con un error HTTP', async () => {
+    const consultar = crearCliente(
+      vi.fn().mockResolvedValue({
+        ok: false,
+        json: async () => ({}),
+      }),
+    );
+
+    await expect(consultar('query { productos { id } }'))
+      .rejects.toThrow('No se pudo completar la operación.');
+  });
+
+  it('informa cuando no puede conectarse con el servidor', async () => {
+    const consultar = crearCliente(
+      vi.fn().mockRejectedValue(new Error('Network error')),
+    );
+
+    await expect(consultar('query { productos { id } }'))
+      .rejects.toThrow('No se pudo conectar con el servidor.');
+  });
+
+  it('informa cuando el servidor devuelve una respuesta inválida', async () => {
+    const consultar = crearCliente(
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => {
+          throw new Error('JSON inválido');
+        },
+      }),
+    );
+
+    await expect(consultar('query { productos { id } }'))
+      .rejects.toThrow('El servidor devolvió una respuesta no válida.');
+  });
+
+  it('informa cuando la respuesta no contiene datos GraphQL', async () => {
+    const consultar = crearCliente(
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({}),
+      }),
+    );
+
+    await expect(consultar('query { productos { id } }'))
+      .rejects.toThrow('La respuesta GraphQL no contiene datos.');
+  });
+});
