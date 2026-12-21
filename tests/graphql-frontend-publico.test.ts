@@ -1,0 +1,98 @@
+
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import { describe, expect, it, vi } from 'vitest';
+
+describe('Frontend público - CA-1: Operaciones centralizadas', () => {
+  it('utiliza consultar con operaciones nombradas, variables y CSRF en mutaciones', async () => {
+    const rutaCliente = path.resolve(
+      process.cwd(),
+      'src/public/js/graphql.js',
+    );
+
+    expect(existsSync(rutaCliente)).toBe(true);
+
+    const codigo = readFileSync(rutaCliente, 'utf8');
+    const ventana: {
+      consultar?: (
+        operacion: string,
+        variables: Record<string, unknown>,
+      ) => Promise<unknown>;
+    } = {};
+
+    const token = 'a'.repeat(64);
+
+    const fetchMock = vi.fn(async (
+      url: string,
+      opciones?: {
+        method?: string;
+        headers?: Record<string, string>;
+        body?: string;
+        cache?: string;
+      },
+    ) => {
+      if (url === '/api/csrf-token') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ token }),
+        };
+      }
+
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          data: { resultado: 'ok' },
+        }),
+      };
+    });
+
+    vm.runInNewContext(codigo, {
+      window: ventana,
+      fetch: fetchMock,
+      Headers,
+      Promise,
+    });
+
+    expect(ventana.consultar).toBeTypeOf('function');
+
+    const consultar = ventana.consultar!;
+
+    const consulta = 'query Productos($limit: Int) { productos(limit: $limit) { id } }';
+    const variablesConsulta = { limit: 5 };
+
+    await consultar(consulta, variablesConsulta);
+
+    const mutacion = 'mutation OperacionPrueba { __typename }';
+    const variablesMutacion = { prueba: true };
+
+    await consultar(mutacion, variablesMutacion);
+
+    const llamadasGraphql = fetchMock.mock.calls.filter(
+      ([url]) => url === '/graphql',
+    );
+
+    expect(llamadasGraphql).toHaveLength(2);
+
+    expect(JSON.parse(llamadasGraphql[0][1]?.body ?? '{}')).toMatchObject({
+      query: consulta,
+      variables: variablesConsulta,
+    });
+
+    expect(JSON.parse(llamadasGraphql[1][1]?.body ?? '{}')).toMatchObject({
+      query: mutacion,
+      variables: variablesMutacion,
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/csrf-token',
+      expect.objectContaining({ cache: 'no-store' }),
+    );
+
+    const cabeceras = new Headers(llamadasGraphql[1][1]?.headers);
+
+    expect(cabeceras.get('X-CSRF-Token')).toBe(token);
+  });
+});
