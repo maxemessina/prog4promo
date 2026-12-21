@@ -248,3 +248,33 @@ describe('Frontend público - CA-7: Validación y conservación del carrito', ()
     expect(limpiezaCarrito).toBe(-1);
   });
 });
+
+describe('Frontend público - CA-8: Finalización del pedido', () => {
+  it('vacía el carrito y actualiza localStorage después de un pedido exitoso', () => {
+    const rutaApp = path.resolve(
+      process.cwd(),
+      'src/public/js/app.js',
+    );
+
+    const codigo = readFileSync(rutaApp, 'utf8');
+
+    const inicio = codigo.indexOf('async function enviarPedido(');
+    const fin = codigo.indexOf('async function enviarReseña(', inicio);
+
+    const enviarPedido = codigo.slice(inicio, fin);
+
+    expect(enviarPedido).toContain('estado.carrito = []');
+    expect(enviarPedido).toContain('guardarCarrito()');
+    expect(enviarPedido).toContain('renderCarrito()');
+    expect(enviarPedido).toContain('$("#form-pedido").reset()');
+
+    const posicionTry = enviarPedido.indexOf('try {');
+    const posicionCatch = enviarPedido.indexOf('catch (error)');
+
+    const exito = enviarPedido.slice(posicionTry, posicionCatch);
+
+    expect(exito).toContain('estado.carrito = []');
+    expect(exito).toContain('guardarCarrito()');
+    expect(exito).toContain('renderCarrito()');
+  });
+});
