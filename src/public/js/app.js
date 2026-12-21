@@ -80,9 +80,9 @@
       renderProductos(productos);
       renderResultado(estado.q, productos.length);
     } catch (error) {
-      renderProductos([]);
-      $("#resultado-busqueda").textContent =
-        error.message || 'No se pudieron cargar los productos.';
+      renderErrorProductos(
+        error.message || 'No se pudieron cargar los productos.'
+      );
     }
   }
 
