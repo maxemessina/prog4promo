@@ -94,53 +94,12 @@ export const mesaResolvers = {
       });
     }
 
-    const estadoPersistido = mapEstadoFiltro(estado);
-    const condiciones = ['p.mesa_id = $1'];
-    const valores: unknown[] = [mesaId];
+   const rows = await contexto.loaders.pedidosPorMesa.load({
+  mesaId,
+  estado: mapEstadoFiltro(estado),
+  limit,
+});
 
-    if (estadoPersistido) {
-      valores.push(estadoPersistido);
-      condiciones.push(`p.estado = $${valores.length}`);
-    }
-
-    valores.push(limit);
-    const sql = `
-      WITH pedidos_mesa AS (
-        SELECT p.*
-        FROM pedidos p
-        WHERE ${condiciones.join(' AND ')}
-        ORDER BY p.id DESC
-        LIMIT $${valores.length}
-      )
-      SELECT
-        pm.id,
-        pm.mesa_id,
-        pm.mesa,
-        pm.cliente,
-        pm.estado,
-        pm.total,
-        pm.creado_en,
-        pi.id AS item_id,
-        pi.pedido_id,
-        pi.producto_id,
-        pi.cantidad,
-        pi.precio_unitario,
-        pr.nombre AS producto_nombre,
-        pr.tipo AS producto_tipo,
-        pr.variedad AS producto_variedad,
-        pr.tamano AS producto_tamano,
-        pr.gramos AS producto_gramos,
-        pr.precio_base AS producto_precio_base,
-        pr.precio_por_gramo AS producto_precio_por_gramo,
-        pr.descripcion AS producto_descripcion,
-        pr.activo AS producto_activo
-      FROM pedidos_mesa pm
-      LEFT JOIN pedido_items pi ON pi.pedido_id = pm.id
-      LEFT JOIN productos pr ON pr.id = pi.producto_id
-      ORDER BY pm.id DESC, pi.id
-    `;
-
-    const { rows } = await pool.query<PedidoMesaRow>(sql, valores);
     const pedidos = new Map<number, Pedido>();
 
     for (const row of rows) {
