@@ -105,22 +105,22 @@ export function entregarTokenCsrf(req: Request, res: Response): void {
   res.set('Cache-Control', 'no-store').json({ token });
 }
 
-export function verificarCsrf(req: Request, res: Response, next: NextFunction) {
+export function validarCsrf(req: Request): string | undefined {
   const origen = req.get('Origin');
   const referer = req.get('Referer');
   const origenEsperado = `${req.protocol}://${req.get('Host')}`;
   if (origen && origen !== origenEsperado) {
-    return res.status(403).json({ error: 'Origen no permitido.' });
+    return 'Origen no permitido.';
   }
   if (!origen && referer) {
     let origenReferer: string;
     try {
       origenReferer = new URL(referer).origin;
     } catch {
-      return res.status(403).json({ error: 'Origen no permitido.' });
+      return 'Origen no permitido.';
     }
     if (origenReferer !== origenEsperado) {
-      return res.status(403).json({ error: 'Origen no permitido.' });
+      return 'Origen no permitido.';
     }
   }
 
@@ -134,9 +134,13 @@ export function verificarCsrf(req: Request, res: Response, next: NextFunction) {
   const recibido = req.get('X-CSRF-Token') || req.body?._csrf;
   if (typeof recibido !== 'string' || !/^[a-f0-9]{64}$/.test(recibido) ||
       !esperado || !timingSafeEqual(Buffer.from(recibido, 'hex'), Buffer.from(esperado, 'hex'))) {
-    return res.status(403).json({ error: 'Token CSRF inválido o ausente.' });
+    return 'Token CSRF inválido o ausente.';
   }
+}
 
+export function verificarCsrf(req: Request, res: Response, next: NextFunction) {
+  const error = validarCsrf(req);
+  if (error) return res.status(403).json({ error });
   next();
 }
 
