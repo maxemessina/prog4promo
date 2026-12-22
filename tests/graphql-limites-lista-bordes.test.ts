@@ -1,41 +1,118 @@
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import app from '../src/app';
+vi.mock('../src/services/usuarios.service', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('../src/services/usuarios.service')>();
 
-const { pedidos, pedido, pedidosMesa } = vi.hoisted(() => {
-  const pedidosMesa = vi.fn(() => []);
+  return {
+    ...actual,
+    autenticar: vi.fn(),
+  };
+});
+
+const { pedidos, pedido, pedidosPorMesaLoad } = vi.hoisted(() => {
+  const pedidosPorMesaLoad = vi.fn().mockResolvedValue([]);
+
   return {
     pedidos: vi.fn(() => []),
-    pedido: vi.fn(() => ({ mesa: { pedidos: pedidosMesa } })),
-    pedidosMesa,
+    pedido: vi.fn(() => ({
+      mesa: {
+        id: '1',
+        numero: 1,
+        pedidos: [],
+      },
+    })),
+    pedidosPorMesaLoad,
   };
 });
 
 vi.mock('../src/graphql/resolvers/query', async (importOriginal) => {
-  const original = await importOriginal<typeof import('../src/graphql/resolvers/query')>();
-  return { ...original, queryResolvers: { ...original.queryResolvers, pedidos, pedido } };
+  const original =
+    await importOriginal<typeof import('../src/graphql/resolvers/query')>();
+
+  return {
+    ...original,
+    queryResolvers: {
+      ...original.queryResolvers,
+      pedidos,
+      pedido,
+    },
+  };
 });
 
+vi.mock('../src/graphql/loaders', () => ({
+  crearLoaders: () => ({
+    pedidosPorMesa: {
+      load: pedidosPorMesaLoad,
+    },
+  }),
+}));
+
+import app from '../src/app';
+import * as usuariosService from '../src/services/usuarios.service';
+import { sesiones } from '../src/middleware/sesion';
+
+const usuarioBarista = {
+  id: 1,
+  username: 'barista_prueba',
+  password: 'hash-no-utilizado',
+  rol: 'barista' as const,
+  nombre: 'Barista de prueba',
+  creado_en: new Date(),
+};
+
 describe('Limites de listas GraphQL: casos de borde', () => {
+  const agente = request.agent(app);
+
   beforeEach(() => {
-    pedidos.mockClear();
-    pedido.mockClear();
-    pedidosMesa.mockClear();
+    sesiones.clear();
+    vi.clearAllMocks();
   });
 
-  it.each([null, 0, -1])('CA-2: rechaza el limite %s antes de resolver', async (limite) => {
-    const response = await request(app).post('/graphql').send({
-      query: 'query Lista($limite: Int) { pedidos(limit: $limite) { id } }',
-      variables: { limite },
-    });
-
-    expect(response.body.data).toBeUndefined();
-    expect(response.body.errors).toEqual(expect.arrayContaining([
-      expect.objectContaining({ extensions: expect.objectContaining({ code: 'BAD_USER_INPUT' }) }),
-    ]));
-    expect(pedidos).not.toHaveBeenCalled();
+  afterEach(() => {
+    sesiones.clear();
   });
+
+  async function autenticarBarista(): Promise<void> {
+    vi.mocked(usuariosService.autenticar).mockResolvedValue(usuarioBarista);
+
+    const respuestaCsrf = await agente.get('/api/csrf-token');
+    expect(respuestaCsrf.status).toBe(200);
+
+    const token = respuestaCsrf.body.csrfToken ?? respuestaCsrf.body.token;
+
+    const login = await agente
+      .post('/api/auth/login')
+      .send({
+        username: 'barista_prueba',
+        password: 'correcta',
+        _csrf: token,
+      });
+
+    expect(login.status).toBe(200);
+  }
+
+  it.each([null, 0, -1])(
+    'CA-2: rechaza el limite %s antes de resolver',
+    async (limite) => {
+      const response = await request(app).post('/graphql').send({
+        query: 'query Lista($limite: Int) { pedidos(limit: $limite) { id } }',
+        variables: { limite },
+      });
+
+      expect(response.body.data).toBeUndefined();
+      expect(response.body.errors).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            extensions: expect.objectContaining({ code: 'BAD_USER_INPUT' }),
+          }),
+        ]),
+      );
+      expect(pedidos).not.toHaveBeenCalled();
+    },
+  );
 
   it('CA-2: rechaza un limite invalido dentro de un fragmento antes de resolver la raiz', async () => {
     const response = await request(app).post('/graphql').send({
@@ -47,24 +124,34 @@ describe('Limites de listas GraphQL: casos de borde', () => {
     });
 
     expect(response.body.data).toBeUndefined();
-    expect(response.body.errors).toEqual(expect.arrayContaining([
-      expect.objectContaining({ extensions: expect.objectContaining({ code: 'BAD_USER_INPUT' }) }),
-    ]));
+    expect(response.body.errors).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          extensions: expect.objectContaining({ code: 'BAD_USER_INPUT' }),
+        }),
+      ]),
+    );
     expect(pedido).not.toHaveBeenCalled();
-    expect(pedidosMesa).not.toHaveBeenCalled();
+    expect(pedidosPorMesaLoad).not.toHaveBeenCalled();
   });
 
   it.each([
     ['', 20],
     ['(limit: 100)', 100],
-  ])('CA-2: Mesa.pedidos admite %s con limite efectivo %i', async (argumento, limite) => {
-    const response = await request(app).post('/graphql').send({
-      query: `query { pedido(id: "1") { mesa { pedidos${argumento} { id } } } }`,
-    });
+  ])(
+    'CA-2: Mesa.pedidos admite %s con limite efectivo %i',
+    async (argumento, limite) => {
+      await autenticarBarista();
 
-    expect(response.body.errors).toBeUndefined();
-    expect(pedidosMesa).toHaveBeenCalledWith(
-      expect.objectContaining({ limit: limite }), expect.anything(), expect.anything(),
-    );
-  });
-});
+      const response = await agente.post('/graphql').send({
+        query: `query { pedido(id: "1") { mesa { pedidos${argumento} { id } } } }`,
+      });
+
+      expect(pedidosPorMesaLoad).toHaveBeenCalledWith({
+        mesaId: 1,
+        estado: null,
+        limit: limite,
+      });
+    },
+  );
+})
