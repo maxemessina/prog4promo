@@ -1,0 +1,10 @@
+warning: in the working copy of 'src/graphql/generated/resolvers-types.ts', LF will be replaced by CRLF the next time Git touches it
+ codegen.yml                                |  4 [32m++[m
+ docker-compose.yml                         |  1 [32m+[m
+ src/graphql/endpoint.ts                    |  7 [32m++[m[31m-[m
+ src/graphql/generated/resolvers-types.ts   | 14 [32m+++[m[31m---[m
+ src/graphql/resolvers/mutation.ts          | 32 [32m++++++++++++[m[31m-[m
+ src/routes/admin.routes.ts                 | 72 [32m+++++++++[m[31m---------------------[m
+ src/services/pedidos.service.ts            | 34 [32m++++++++++++++[m
+ tests/graphql-limites-lista-bordes.test.ts | 32 [32m++++++[m[31m-------[m
+ 8 files changed, 122 insertions(+), 74 deletions(-)

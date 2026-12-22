@@ -3,6 +3,10 @@ import { GraphQLError } from 'graphql';
 import { calcularPrecio, NOTAS_ORIGEN } from '../../catalogo';
 import { pool } from '../../db';
 import { listar as listarComentarios } from '../../services/comentarios.service';
+import { listar as listarUsuarios } from '../../services/usuarios.service';
+import {
+  reportePorOrigen as obtenerReportePorOrigen,
+} from '../../services/reportes.service';
 import type { Numerico, Variedad } from '../../tipos';
 import type { ContextoGraphql } from '../contexto';
 import type {
@@ -12,7 +16,6 @@ import type {
   Rol as RolGraphql,
 } from '../generated/resolvers-types';
 import { EstadoPedido, TipoProducto } from '../generated/resolvers-types';
-import { operacionPendiente } from './pendiente';
 import { listar as listarProductos, obtener as obtenerProducto } from '../../services/catalogo.service';
 
 interface PedidoRow {
@@ -402,8 +405,53 @@ producto: async (_parent, { id }) => {
     }));
   },
 
-  reportePorOrigen: operacionPendiente,
-  usuarios: operacionPendiente,
+  reportePorOrigen: async (_parent, args, contexto) => {
+  const usuario = contexto.sesion?.usuario;
+
+  if (!usuario) {
+    throw new GraphQLError('Debés iniciar sesión para consultar los reportes', {
+      extensions: { code: 'UNAUTHENTICATED' },
+    });
+  }
+
+  if (usuario.rol !== 'admin') {
+    throw new GraphQLError('No tenés permisos para consultar los reportes', {
+      extensions: { code: 'FORBIDDEN' },
+    });
+  }
+
+  return obtenerReportePorOrigen(
+    args.desde ?? null,
+    args.hasta ?? null,
+    args.limit ?? 20,
+  );
+},
+
+
+  usuarios: async (_parent, args, contexto) => {
+  const usuario = contexto.sesion?.usuario;
+
+  if (!usuario) {
+    throw new GraphQLError('Debés iniciar sesión para consultar los usuarios', {
+      extensions: { code: 'UNAUTHENTICATED' },
+    });
+  }
+
+  if (usuario.rol !== 'admin') {
+    throw new GraphQLError('No tenés permisos para consultar los usuarios', {
+      extensions: { code: 'FORBIDDEN' },
+    });
+  }
+
+  const limite = args.limit ?? 20;
+const usuarios = await listarUsuarios(limite);
+
+  return usuarios.slice(0, limite).map((usuario) => ({
+    id: String(usuario.id),
+    usuario: usuario.username,
+    rol: usuario.rol.toUpperCase() as RolGraphql,
+  }));
+},
 
   yo: (_parent, _args, contexto) => {
     const usuario = contexto.sesion?.usuario;
