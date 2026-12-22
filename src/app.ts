@@ -61,7 +61,6 @@ app.use('/api/reportes', reportesRoutes);
 app.use('/api/comentarios', comentariosRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/_diagnostico', debugRoutes);
-
 app.use('/api', rutaNoEncontrada);
 
 app.use(manejadorErrores);
