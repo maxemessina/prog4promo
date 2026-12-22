@@ -188,37 +188,3 @@ export async function cambiarEstado(
   );
   return rows[0] || null;
 }
-
-export async function listarPorEstado(
-  mesa?: string,
-  estado?: string,
-  limite = 20,
-): Promise<Pedido[]> {
-  const condiciones: string[] = [];
-  const valores: unknown[] = [];
-
-  if (mesa) {
-    valores.push(mesa);
-    condiciones.push(`mesa = $${valores.length}`);
-  }
-
-  if (estado) {
-    valores.push(estado);
-    condiciones.push(`estado = $${valores.length}`);
-  }
-
-  valores.push(limite);
-
-  const where = condiciones.length
-    ? `WHERE ${condiciones.join(' AND ')}`
-    : '';
-
-  const { rows } = await db.query<Pedido>(
-    `SELECT * FROM pedidos ${where}
-     ORDER BY id DESC
-     LIMIT $${valores.length}`,
-    valores,
-  );
-
-  return rows;
-}

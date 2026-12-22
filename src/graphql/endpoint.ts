@@ -1,4 +1,3 @@
-// src/graphql/endpoint.ts
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { ApolloServer } from '@apollo/server';
@@ -11,17 +10,15 @@ import { crearContexto, type ContextoGraphql } from './contexto';
 import type { Resolvers } from './generated/resolvers-types';
 import { mutationResolvers } from './resolvers/mutation';
 import { queryResolvers } from './resolvers/query';
+import { mesaResolvers } from './resolvers/mesa';
 import { formatearError, limitarAlias, limitarProfundidad } from './seguridad';
-import { pedidoResolvers } from './resolvers/pedido';
 
 const typeDefs = readFileSync(path.join(__dirname, 'schema.graphql'), 'utf8');
 
 const resolvers = {
   Query: queryResolvers,
   Mutation: mutationResolvers,
-  Pedido: pedidoResolvers.Pedido,
-  ItemPedido: pedidoResolvers.ItemPedido,
-  Mesa: pedidoResolvers.Mesa,
+  Mesa: mesaResolvers,
 } satisfies Resolvers<ContextoGraphql>;
 
 const server = new ApolloServer<ContextoGraphql>({

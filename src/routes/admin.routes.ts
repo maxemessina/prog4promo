@@ -98,6 +98,9 @@ router.post("/productos", verificarCsrf, async (req, res, next) => {
     const producto = await catalogo.crear(req.body || {});
     return res.status(201).json(producto);
   } catch (err) {
+    if ((err as { code?: string }).code === "23505") {
+      return res.status(409).json({ error: "Ya existe un producto con ese nombre." });
+    }
     next(err);
   }
 });

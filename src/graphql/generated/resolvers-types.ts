@@ -1,6 +1,4 @@
 import type { GraphQLResolveInfo } from 'graphql';
-import type { Pedido as PedidoDb, PedidoItem as PedidoItemDb } from '../../tipos';
-import type { MesaOrigen } from '../resolvers/pedido';
 import type { ContextoGraphql } from '../contexto';
 export type Maybe<T> = T | null;
 export type InputMaybe<T> = Maybe<T>;
@@ -302,12 +300,12 @@ export type ResolversTypes = {
   FiltroProductos: FiltroProductos;
   ID: ResolverTypeWrapper<Scalars['ID']['output']>;
   Int: ResolverTypeWrapper<Scalars['Int']['output']>;
-  ItemPedido: ResolverTypeWrapper<PedidoItemDb>;
+  ItemPedido: ResolverTypeWrapper<ItemPedido>;
   ItemPedidoInput: ItemPedidoInput;
-  Mesa: ResolverTypeWrapper<MesaOrigen>;
+  Mesa: ResolverTypeWrapper<Mesa>;
   Mutation: ResolverTypeWrapper<Record<PropertyKey, never>>;
   NuevoPedidoInput: NuevoPedidoInput;
-  Pedido: ResolverTypeWrapper<PedidoDb>;
+  Pedido: ResolverTypeWrapper<Pedido>;
   Producto: ResolverTypeWrapper<Producto>;
   Query: ResolverTypeWrapper<Record<PropertyKey, never>>;
   ReporteOrigen: ResolverTypeWrapper<ReporteOrigen>;
@@ -325,12 +323,12 @@ export type ResolversParentTypes = {
   FiltroProductos: FiltroProductos;
   ID: Scalars['ID']['output'];
   Int: Scalars['Int']['output'];
-  ItemPedido: PedidoItemDb;
+  ItemPedido: ItemPedido;
   ItemPedidoInput: ItemPedidoInput;
-  Mesa: MesaOrigen;
+  Mesa: Mesa;
   Mutation: Record<PropertyKey, never>;
   NuevoPedidoInput: NuevoPedidoInput;
-  Pedido: PedidoDb;
+  Pedido: Pedido;
   Producto: Producto;
   Query: Record<PropertyKey, never>;
   ReporteOrigen: ReporteOrigen;

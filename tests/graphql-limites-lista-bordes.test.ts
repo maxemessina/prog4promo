@@ -3,29 +3,25 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import app from '../src/app';
 
-const { pedidos, pedido, listarPorEstado } = vi.hoisted(() => ({
-  pedidos: vi.fn(() => []),
-  pedido: vi.fn(() => ({ mesa: '1' })),
-  listarPorEstado: vi.fn(() => []),
-}
-));
-
+const { pedidos, pedido, pedidosMesa } = vi.hoisted(() => {
+  const pedidosMesa = vi.fn(() => []);
+  return {
+    pedidos: vi.fn(() => []),
+    pedido: vi.fn(() => ({ mesa: { pedidos: pedidosMesa } })),
+    pedidosMesa,
+  };
+});
 
 vi.mock('../src/graphql/resolvers/query', async (importOriginal) => {
   const original = await importOriginal<typeof import('../src/graphql/resolvers/query')>();
   return { ...original, queryResolvers: { ...original.queryResolvers, pedidos, pedido } };
 });
 
-vi.mock('../src/services/pedidos.service', async (importOriginal) => {
-  const original = await importOriginal<typeof import('../src/services/pedidos.service')>();
-  return { ...original, listarPorEstado };
-});
-
 describe('Limites de listas GraphQL: casos de borde', () => {
   beforeEach(() => {
     pedidos.mockClear();
     pedido.mockClear();
-    listarPorEstado.mockClear();
+    pedidosMesa.mockClear();
   });
 
   it.each([null, 0, -1])('CA-2: rechaza el limite %s antes de resolver', async (limite) => {
@@ -55,10 +51,10 @@ describe('Limites de listas GraphQL: casos de borde', () => {
       expect.objectContaining({ extensions: expect.objectContaining({ code: 'BAD_USER_INPUT' }) }),
     ]));
     expect(pedido).not.toHaveBeenCalled();
-    expect(listarPorEstado).not.toHaveBeenCalled();
+    expect(pedidosMesa).not.toHaveBeenCalled();
   });
 
-   it.each([
+  it.each([
     ['', 20],
     ['(limit: 100)', 100],
   ])('CA-2: Mesa.pedidos admite %s con limite efectivo %i', async (argumento, limite) => {
@@ -67,6 +63,8 @@ describe('Limites de listas GraphQL: casos de borde', () => {
     });
 
     expect(response.body.errors).toBeUndefined();
-    expect(listarPorEstado).toHaveBeenCalledWith('1', undefined, limite);
+    expect(pedidosMesa).toHaveBeenCalledWith(
+      expect.objectContaining({ limit: limite }), expect.anything(), expect.anything(),
+    );
   });
-})
+});

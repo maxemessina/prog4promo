@@ -2,6 +2,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 
+vi.mock('../src/db', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/db')>();
+  return { ...actual, query: vi.fn() };
+});
+
 vi.mock('../src/services/usuarios.service', async (importOriginal) => {
   const actual =
     await importOriginal<typeof import('../src/services/usuarios.service')>();
@@ -14,6 +19,7 @@ vi.mock('../src/services/usuarios.service', async (importOriginal) => {
 });
 
 import app from '../src/app';
+import * as db from '../src/db';
 import * as usuariosService from '../src/services/usuarios.service';
 import { sesiones } from '../src/middleware/sesion';
 
@@ -52,6 +58,30 @@ describe('Administración GraphQL: Query.usuarios', () => {
     sesiones.clear();
     vi.clearAllMocks();
     agente = request.agent(app);
+  });
+
+  describe('Servicio de usuarios: compatibilidad del límite', () => {
+    it('conserva el listado completo para REST y aplica el límite solicitado por GraphQL', async () => {
+      const servicio = await vi.importActual<typeof import('../src/services/usuarios.service')>(
+        '../src/services/usuarios.service',
+      );
+      vi.mocked(db.query).mockResolvedValue({
+        rows: [],
+        command: 'SELECT',
+        rowCount: 0,
+        oid: 0,
+        fields: [],
+      });
+
+      await servicio.listar();
+      expect(db.query).toHaveBeenLastCalledWith('SELECT * FROM usuarios ORDER BY id');
+
+      await servicio.listar(20);
+      expect(db.query).toHaveBeenLastCalledWith(
+        'SELECT * FROM usuarios ORDER BY id LIMIT $1',
+        [20],
+      );
+    });
   });
 
   afterEach(() => {
