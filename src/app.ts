@@ -1,11 +1,9 @@
 import path from 'path';
 import express from 'express';
 import helmet from 'helmet';
-import { createHandler } from 'graphql-http/lib/use/express';
-import { schema } from './graphql/schema';
-import { root } from './graphql/resolvers';
 
 import config from './config';
+import { endpointGraphql } from './graphql/endpoint';
 import { rutaNoEncontrada, manejadorErrores } from './middleware/errores';
 import { entregarTokenCsrf } from './middleware/sesion';
 import authRoutes from './routes/auth.routes';
@@ -15,7 +13,6 @@ import reportesRoutes from './routes/reportes.routes';
 import comentariosRoutes from './routes/comentarios.routes';
 import adminRoutes from './routes/admin.routes';
 import debugRoutes from './routes/debug.routes';
-
 
 const app = express();
 
@@ -33,6 +30,12 @@ app.use(helmet({
   },
 }));
 
+app.post(
+  '/graphql',
+  express.json({ limit: '100kb' }),
+  express.urlencoded({ extended: true, limit: '100kb' }),
+  express.raw({ type: () => true, limit: '100kb' }),
+);
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true }));
 
@@ -43,6 +46,8 @@ app.use('/uploads', express.static(config.uploadsDir));
 app.use(express.static(path.join(__dirname, 'public')));
 
 // --- API --------------------------------------------------------------------
+app.post('/graphql', endpointGraphql);
+
 app.get('/api/csrf-token', entregarTokenCsrf);
 
 app.get('/api/salud', (req, res) => {
@@ -56,11 +61,6 @@ app.use('/api/reportes', reportesRoutes);
 app.use('/api/comentarios', comentariosRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/_diagnostico', debugRoutes);
-// API GraphQL del catálogo (consultas de solo lectura).
-app.use('/graphql', createHandler({
-  schema,
-  rootValue: root,
-}));
 app.use('/api', rutaNoEncontrada);
 
 app.use(manejadorErrores);

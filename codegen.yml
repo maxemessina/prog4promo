@@ -1,0 +1,10 @@
+schema: src/graphql/schema.graphql
+generates:
+  src/graphql/generated/resolvers-types.ts:
+    plugins:
+      - typescript
+      - ./scripts/resolvers-sin-any.ts
+    config:
+      useTypeImports: true
+      contextType: ../contexto#ContextoGraphql
+      defaultScalarType: unknown
