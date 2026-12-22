@@ -105,7 +105,43 @@ describe('Autenticación GraphQL', () => {
     expect(respuesta.body.errors).toBeDefined();
     expect(respuesta.body.errors[0].extensions.code).toBe('UNAUTHENTICATED');
     expect(sesiones.size).toBe(0);
+    });
+
+  it('conserva la sesión del login HTTP al consultar GraphQL', async () => {
+  vi.mocked(usuariosService.autenticar).mockResolvedValue(usuarioValido);
+
+  const token = await obtenerTokenCsrf();
+
+  const login = await agente
+    .post('/api/auth/login')
+    .send({
+      username: 'usuario_prueba',
+      password: 'correcta',
+      _csrf: token,
+    });
+
+  expect(login.status).toBe(200);
+  expect(login.headers['set-cookie']).toBeDefined();
+
+  const respuesta = await agente
+    .post('/graphql')
+    .send({
+      query: `query {
+        yo {
+          id
+          usuario
+          rol
+        }
+      }`,
+    });
+
+  expect(respuesta.body.errors).toBeUndefined();
+  expect(respuesta.body.data.yo).toEqual({
+    id: '1',
+    usuario: 'usuario_prueba',
+    rol: 'CLIENTE',
   });
+});
 
   it('devuelve el usuario de la sesión mediante yo', async () => {
     vi.mocked(usuariosService.autenticar).mockResolvedValue(usuarioValido);
