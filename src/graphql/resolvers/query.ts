@@ -101,9 +101,9 @@ function mapProductoGraphql(producto: Awaited<ReturnType<typeof listarProductos>
     variedad: producto.variedad === null
       ? null
       : {
-          nombre: producto.variedad,
-          descripcion: NOTAS_ORIGEN[producto.variedad as Variedad],
-        },
+        nombre: producto.variedad,
+        descripcion: NOTAS_ORIGEN[producto.variedad as Variedad],
+      },
     precio: producto.precio,
   };
 }
@@ -192,48 +192,48 @@ function agregarItemPedido(pedido: Pedido, row: PedidoRow): void {
 }
 
 export const queryResolvers = {
- productos: async (_parent, { filtro, limit }) => {
-  let tipo: string | undefined;
+  productos: async (_parent, { filtro, limit }) => {
+    let tipo: string | undefined;
 
-  switch (filtro?.tipo) {
-    case TipoProducto.Expreso:
-      tipo = 'espresso';
-      break;
-    case TipoProducto.Filtrado:
-      tipo = 'filtrado';
-      break;
-    case TipoProducto.Pasteleria:
-      tipo = 'pasteleria';
-      break;
-  }
+    switch (filtro?.tipo) {
+      case TipoProducto.Expreso:
+        tipo = 'espresso';
+        break;
+      case TipoProducto.Filtrado:
+        tipo = 'filtrado';
+        break;
+      case TipoProducto.Pasteleria:
+        tipo = 'pasteleria';
+        break;
+    }
 
-  const productos = await listarProductos({
-    tipo,
-    variedad: filtro?.origen ?? undefined,
-    q: filtro?.texto ?? undefined,
-  });
-
-  return productos
-    .filter((producto) =>
-      filtro?.precioMax == null || producto.precio <= filtro.precioMax
-    )
-    .slice(0, limit ?? 20)
-    .map(mapProductoGraphql);
-},
-
-producto: async (_parent, { id }) => {
-  const idNumerico = Number(id);
-
-  if (!Number.isSafeInteger(idNumerico) || idNumerico <= 0) {
-    throw new GraphQLError('ID de producto inválido.', {
-      extensions: { code: 'BAD_USER_INPUT' },
+    const productos = await listarProductos({
+      tipo,
+      variedad: filtro?.origen ?? undefined,
+      q: filtro?.texto ?? undefined,
     });
-  }
 
-  const producto = await obtenerProducto(idNumerico);
+    return productos
+      .filter((producto) =>
+        filtro?.precioMax == null || producto.precio <= filtro.precioMax
+      )
+      .slice(0, limit ?? 20)
+      .map(mapProductoGraphql);
+  },
 
-  return producto ? mapProductoGraphql(producto) : null;
-},
+  producto: async (_parent, { id }) => {
+    const idNumerico = Number(id);
+
+    if (!Number.isSafeInteger(idNumerico) || idNumerico <= 0) {
+      throw new GraphQLError('ID de producto inválido.', {
+        extensions: { code: 'BAD_USER_INPUT' },
+      });
+    }
+
+    const producto = await obtenerProducto(idNumerico);
+
+    return producto ? mapProductoGraphql(producto) : null;
+  },
 
   pedido: async (_parent, { id }) => {
     if (!/^\d+$/.test(id)) {
@@ -384,6 +384,76 @@ producto: async (_parent, { id }) => {
         pedido = mapPedidoRow(row);
         pedidos.set(row.id, pedido);
       }
+      agregarItemPedido(pedido, row);
+    }
+
+    return [...pedidos.values()];
+  },
+
+    colaBarra: async (_parent, { limit }, contexto) => {
+    if (!contexto.sesion) {
+      throw new GraphQLError('Necesitás iniciar sesión.', {
+        extensions: { code: 'UNAUTHENTICATED' },
+      });
+    }
+
+    const rol = contexto.sesion.usuario.rol;
+    if (rol !== 'barista' && rol !== 'admin') {
+      throw new GraphQLError('No tenés permisos para consultar la cola.', {
+        extensions: { code: 'FORBIDDEN' },
+      });
+    }
+
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+      throw new GraphQLError('El límite no es válido.', {
+        extensions: { code: 'BAD_USER_INPUT' },
+      });
+    }
+
+    const { rows } = await pool.query<PedidoRow>(
+      `WITH pedidos_seleccionados AS (
+         SELECT p.*, m.numero AS mesa_numero
+         FROM pedidos p
+         LEFT JOIN mesas m ON m.id = p.mesa_id
+         WHERE p.estado IN ('abierto', 'preparando')
+         ORDER BY p.id DESC
+         LIMIT $1
+       )
+       SELECT
+         ps.id,
+         ps.mesa_id,
+         ps.mesa_numero,
+         ps.estado,
+         ps.total,
+         ps.creado_en,
+         pi.id AS item_id,
+         pi.producto_id,
+         pi.cantidad,
+         pi.precio_unitario,
+         pr.nombre AS producto_nombre,
+         pr.tipo AS producto_tipo,
+         pr.variedad AS producto_variedad,
+         pr.tamano AS producto_tamano,
+         pr.gramos AS producto_gramos,
+         pr.precio_base AS producto_precio_base,
+         pr.precio_por_gramo AS producto_precio_por_gramo
+       FROM pedidos_seleccionados ps
+       LEFT JOIN pedido_items pi ON pi.pedido_id = ps.id
+       LEFT JOIN productos pr ON pr.id = pi.producto_id
+       ORDER BY ps.id DESC, pi.id`,
+      [limit],
+    );
+
+    const pedidos = new Map<number, Pedido>();
+
+    for (const row of rows) {
+      let pedido = pedidos.get(row.id);
+
+      if (!pedido) {
+        pedido = mapPedidoRow(row);
+        pedidos.set(row.id, pedido);
+      }
+
       agregarItemPedido(pedido, row);
     }
 

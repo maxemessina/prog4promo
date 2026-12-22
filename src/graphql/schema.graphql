@@ -33,7 +33,7 @@ type Query {
   producto(id: ID!): Producto
   pedido(id: ID!): Pedido
   pedidos(mesaId: Int, estado: EstadoPedido, limit: Int = 20): [Pedido!]!
-  colaBarra: [Pedido!]!
+  colaBarra(limit: Int = 20): [Pedido!]!
   resenas(limit: Int = 20): [Resena!]!
   reportePorOrigen(desde: String, hasta: String, limit: Int = 20): [ReporteOrigen!]!
   usuarios(limit: Int = 20): [Usuario!]!
