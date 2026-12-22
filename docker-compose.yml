@@ -71,6 +71,7 @@ services:
       - ./docker-compose.yml:/app/docker-compose.yml:ro
       - ./Dockerfile:/app/Dockerfile:ro
       - ./tsconfig.json:/app/tsconfig.json:ro
+      - ./codegen.yml:/app/codegen.yml:ro
       - ./uploads:/app/uploads
     networks:
       - red_origen

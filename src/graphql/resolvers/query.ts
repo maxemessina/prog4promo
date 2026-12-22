@@ -3,6 +3,10 @@ import { GraphQLError } from 'graphql';
 import { calcularPrecio, NOTAS_ORIGEN } from '../../catalogo';
 import { pool } from '../../db';
 import { listar as listarComentarios } from '../../services/comentarios.service';
+import { listar as listarUsuarios } from '../../services/usuarios.service';
+import {
+  reportePorOrigen as obtenerReportePorOrigen,
+} from '../../services/reportes.service';
 import type { Numerico, Variedad } from '../../tipos';
 import type { ContextoGraphql } from '../contexto';
 import type {
@@ -12,8 +16,8 @@ import type {
   Rol as RolGraphql,
 } from '../generated/resolvers-types';
 import { EstadoPedido, TipoProducto } from '../generated/resolvers-types';
-import { operacionPendiente } from './pendiente';
 import { listar as listarProductos, obtener as obtenerProducto } from '../../services/catalogo.service';
+
 
 interface PedidoRow {
   id: number;
@@ -191,41 +195,73 @@ function agregarItemPedido(pedido: Pedido, row: PedidoRow): void {
   });
 }
 
+const tipoProductoGraphql = {
+  espresso: TipoProducto.Expreso,
+  filtrado: TipoProducto.Filtrado,
+  pasteleria: TipoProducto.Pasteleria,
+} as const;
+
 export const queryResolvers = {
   productos: async (_parent, { filtro, limit }) => {
-    let tipo: string | undefined;
+    const limite = limit ?? 20;
 
-    switch (filtro?.tipo) {
-      case TipoProducto.Expreso:
-        tipo = 'espresso';
-        break;
-      case TipoProducto.Filtrado:
-        tipo = 'filtrado';
-        break;
-      case TipoProducto.Pasteleria:
-        tipo = 'pasteleria';
-        break;
+    if (!Number.isInteger(limite) || limite < 1 || limite > 100) {
+      throw new GraphQLError('El límite no es válido.', {
+        extensions: { code: 'BAD_USER_INPUT' },
+      });
+    }
+
+    const tipos = {
+      [TipoProducto.Expreso]: 'espresso',
+      [TipoProducto.Filtrado]: 'filtrado',
+      [TipoProducto.Pasteleria]: 'pasteleria',
+    } as const;
+
+    const tipo = filtro?.tipo == null ? undefined : tipos[filtro.tipo];
+
+    if (filtro?.tipo != null && !tipo) {
+      throw new GraphQLError('El tipo de producto no es válido.', {
+        extensions: { code: 'BAD_USER_INPUT' },
+      });
+    }
+
+    const origen = filtro?.origen?.trim();
+
+    if (origen && !['Brasil', 'Colombia', 'Etiopía'].includes(origen)) {
+      throw new GraphQLError('El origen no es válido.', {
+        extensions: { code: 'BAD_USER_INPUT' },
+      });
+    }
+
+    if (
+      filtro?.precioMax != null &&
+      (!Number.isInteger(filtro.precioMax) || filtro.precioMax < 0)
+    ) {
+      throw new GraphQLError('El precio máximo no es válido.', {
+        extensions: { code: 'BAD_USER_INPUT' },
+      });
     }
 
     const productos = await listarProductos({
       tipo,
-      variedad: filtro?.origen ?? undefined,
-      q: filtro?.texto ?? undefined,
+      variedad: origen || undefined,
+      q: filtro?.texto?.trim() || undefined,
     });
 
     return productos
-      .filter((producto) =>
-        filtro?.precioMax == null || producto.precio <= filtro.precioMax
+      .filter(
+        (producto) =>
+          filtro?.precioMax == null || producto.precio <= filtro.precioMax,
       )
-      .slice(0, limit ?? 20)
+      .slice(0, limite)
       .map(mapProductoGraphql);
   },
 
   producto: async (_parent, { id }) => {
     const idNumerico = Number(id);
 
-    if (!Number.isSafeInteger(idNumerico) || idNumerico <= 0) {
-      throw new GraphQLError('ID de producto inválido.', {
+    if (!/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(idNumerico)) {
+      throw new GraphQLError('El identificador del producto no es válido.', {
         extensions: { code: 'BAD_USER_INPUT' },
       });
     }
@@ -472,8 +508,53 @@ export const queryResolvers = {
     }));
   },
 
-  reportePorOrigen: operacionPendiente,
-  usuarios: operacionPendiente,
+  reportePorOrigen: async (_parent, args, contexto) => {
+  const usuario = contexto.sesion?.usuario;
+
+  if (!usuario) {
+    throw new GraphQLError('Debés iniciar sesión para consultar los reportes', {
+      extensions: { code: 'UNAUTHENTICATED' },
+    });
+  }
+
+  if (usuario.rol !== 'admin') {
+    throw new GraphQLError('No tenés permisos para consultar los reportes', {
+      extensions: { code: 'FORBIDDEN' },
+    });
+  }
+
+  return obtenerReportePorOrigen(
+    args.desde ?? null,
+    args.hasta ?? null,
+    args.limit ?? 20,
+  );
+},
+
+
+  usuarios: async (_parent, args, contexto) => {
+  const usuario = contexto.sesion?.usuario;
+
+  if (!usuario) {
+    throw new GraphQLError('Debés iniciar sesión para consultar los usuarios', {
+      extensions: { code: 'UNAUTHENTICATED' },
+    });
+  }
+
+  if (usuario.rol !== 'admin') {
+    throw new GraphQLError('No tenés permisos para consultar los usuarios', {
+      extensions: { code: 'FORBIDDEN' },
+    });
+  }
+
+  const limite = args.limit ?? 20;
+const usuarios = await listarUsuarios(limite);
+
+  return usuarios.slice(0, limite).map((usuario) => ({
+    id: String(usuario.id),
+    usuario: usuario.username,
+    rol: usuario.rol.toUpperCase() as RolGraphql,
+  }));
+},
 
   yo: (_parent, _args, contexto) => {
     const usuario = contexto.sesion?.usuario;
