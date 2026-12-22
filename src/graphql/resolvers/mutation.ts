@@ -4,6 +4,10 @@ import { calcularPrecio, NOTAS_ORIGEN } from '../../catalogo';
 import { pool } from '../../db';
 import { crearSesion, destruirSesion } from '../../middleware/sesion';
 import { crear as crearComentario } from '../../services/comentarios.service';
+import {
+  loginPermitido,
+  registrarFalloLogin,
+} from '../../services/login-rate-limit.service';
 import { crearPedidoGraphql } from '../../services/pedidos-graphql.service';
 import { autenticar } from '../../services/usuarios.service';
 import type { Numerico, Variedad as VariedadInterna } from '../../tipos';
@@ -88,34 +92,43 @@ function transicionPermitida(actual: EstadoPedido, siguiente: EstadoPedido): boo
 
 export const mutationResolvers = {
   login: async (_parent, args, contexto) => {
-    const usuario = await autenticar(args.usuario, args.contrasena);
+  const ip = contexto.req.ip || 'desconocida';
 
-    if (!usuario) {
-      throw new GraphQLError('Usuario o contraseña incorrectos', {
-        extensions: { code: 'UNAUTHENTICATED' },
-      });
-    }
+  if (!loginPermitido(ip, args.usuario)) {
+    throw new GraphQLError(
+      'Demasiados intentos. Intentá nuevamente más tarde.',
+      { extensions: { code: 'TOO_MANY_REQUESTS' } },
+    );
+  }
 
-    crearSesion(contexto.req, contexto.res, {
-      id: usuario.id,
-      username: usuario.username,
-      rol: usuario.rol,
-      nombre: usuario.nombre,
+  const usuario = await autenticar(args.usuario, args.contrasena);
+
+  if (!usuario) {
+    registrarFalloLogin(ip, args.usuario);
+
+    throw new GraphQLError('Usuario o contraseña incorrectos', {
+      extensions: { code: 'UNAUTHENTICATED' },
     });
+  }
 
-    return {
-      id: String(usuario.id),
-      usuario: usuario.username,
-      rol: usuario.rol.toUpperCase() as RolGraphql,
-    };
-  },
+  crearSesion(contexto.req, contexto.res, {
+    id: usuario.id,
+    username: usuario.username,
+    rol: usuario.rol,
+    nombre: usuario.nombre,
+  });
 
+  return {
+    id: String(usuario.id),
+    usuario: usuario.username,
+    rol: usuario.rol.toUpperCase() as RolGraphql,
+  };
+},
   logout: (_parent, _args, contexto) => {
     destruirSesion(contexto.req);
     contexto.res.clearCookie('sid', { path: '/' });
     return true;
   },
-
   crearPedido: async (_parent, { input }, contexto) => {
     if (!contexto.sesion) {
       throw new GraphQLError('Necesitás iniciar sesión.', {
