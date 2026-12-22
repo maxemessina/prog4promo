@@ -9,6 +9,12 @@
   var productosCache = {};
   var solicitudToken = null;
 
+  // Estado de la cola de barra.
+  var intervaloColaBarra = null;
+  var colaBarraCargando = false;
+  var colaBarraMutandoId = null;
+  var colaBarraSeleccionadoId = null;
+
   function $(sel) { return document.querySelector(sel); }
   function $$(sel) { return Array.prototype.slice.call(document.querySelectorAll(sel)); }
 
@@ -133,6 +139,7 @@
         alert('No se pudo cerrar sesión: ' + (resp.data.error || 'error'));
         return;
       }
+      detenerActualizacionColaBarra();
       usuario = null;
       $('#vista-login').hidden = false;
       $('#vista-panel').hidden = true;
@@ -151,6 +158,7 @@
       elemento('strong', usuario.rol)
     );
     $('#panel-bienvenida').textContent = 'Hola, ' + usuario.nombre;
+    configurarAccesoColaBarra();
     cargarTodo();
   }
 
@@ -250,6 +258,313 @@
       }
       cargarPedidos();
     });
+  }
+
+  /* ----------------------------------------------------------- cola de barra */
+  var CONSULTA_COLA_BARRA = `
+  query ColaBarraAdmin {
+    colaBarra(limit: 20) {
+      id
+      estado
+      mesa {
+        numero
+      }
+      items {
+        cantidad
+        subtotal
+        producto {
+          nombre
+        }
+      }
+      total
+      creadoEn
+    }
+  }
+`;
+
+  var MUTACION_CAMBIAR_ESTADO_COLA = `
+  mutation CambiarEstadoPedidoBarra($id: ID!, $estado: EstadoPedido!) {
+    cambiarEstadoPedido(id: $id, estado: $estado) {
+      id
+      estado
+    }
+  }
+`;
+
+  function mostrarFeedbackColaBarra(mensaje, ok) {
+    var caja = $('#cola-barra-feedback');
+    if (!caja) return;
+
+    if (!mensaje) {
+      caja.className = 'form-feedback';
+      caja.textContent = '';
+      return;
+    }
+
+    feedback(caja, mensaje, ok);
+  }
+
+  function formatearFechaCola(fecha) {
+    if (!fecha) return 'Fecha no disponible';
+
+    var valor = new Date(fecha);
+
+    if (Number.isNaN(valor.getTime())) {
+      return 'Fecha no disponible';
+    }
+
+    return valor.toLocaleString('es-AR');
+  }
+
+  function crearPedidoCola(pedido) {
+    var tarjeta = elemento('article', null, 'cola-pedido');
+    tarjeta.setAttribute('data-cola-pedido', pedido.id);
+    tarjeta.setAttribute('data-estado', pedido.estado);
+
+    if (String(pedido.id) === String(colaBarraSeleccionadoId)) {
+      tarjeta.classList.add('is-selected');
+    }
+
+    var encabezado = elemento('div', null, 'cola-pedido-header');
+
+    encabezado.appendChild(
+      elemento('strong', 'Pedido #' + pedido.id, 'cola-pedido-titulo')
+    );
+
+    var etiquetasEstado = {
+      PENDIENTE: 'Pendiente',
+      EN_PREPARACION: 'En preparación'
+    };
+
+    encabezado.appendChild(
+      elemento(
+        'span',
+        etiquetasEstado[pedido.estado] || pedido.estado,
+        'badge badge-' + pedido.estado.toLowerCase()
+      )
+    );
+    tarjeta.appendChild(encabezado);
+
+    var datos = elemento('p', null, 'cola-pedido-datos');
+
+    var mesa = pedido.mesa && pedido.mesa.numero != null
+      ? 'Mesa ' + pedido.mesa.numero
+      : 'Sin mesa';
+
+    datos.textContent = mesa + ' · ' + formatearFechaCola(pedido.creadoEn);
+    tarjeta.appendChild(datos);
+
+    var lista = elemento('ul', null, 'cola-pedido-items');
+
+    (pedido.items || []).forEach(function (item) {
+      var producto = item.producto && item.producto.nombre
+        ? item.producto.nombre
+        : 'Producto';
+
+      var fila = elemento('li', null, 'cola-pedido-item');
+
+      fila.appendChild(
+        elemento('span', item.cantidad + ' × ' + producto)
+      );
+
+      fila.appendChild(
+        elemento('strong', money(item.subtotal))
+      );
+
+      lista.appendChild(fila);
+    });
+
+    tarjeta.appendChild(lista);
+
+    var pie = elemento('div', null, 'cola-pedido-footer');
+
+    pie.appendChild(
+      elemento('strong', 'Total: ' + money(pedido.total), 'cola-pedido-total')
+    );
+
+    var boton = elemento(
+      'button',
+      pedido.estado === 'PENDIENTE'
+        ? 'Comenzar preparación'
+        : 'Marcar como listo',
+      'btn-cola-accion'
+    );
+
+    boton.type = 'button';
+    boton.setAttribute('data-cola-accion', 'cambiar-estado');
+    boton.setAttribute('data-pedido', pedido.id);
+
+    boton.disabled = !['PENDIENTE', 'EN_PREPARACION'].includes(pedido.estado);
+
+    var acciones = elemento('div', null, 'cola-pedido-acciones');
+    acciones.appendChild(boton);
+
+    pie.appendChild(acciones);
+    tarjeta.appendChild(pie);
+
+    return tarjeta;
+  }
+
+  function renderizarColaBarra(pedidos) {
+    var contenedor = $('#cola-barra-lista');
+    if (!contenedor) return;
+
+    contenedor.replaceChildren();
+
+    if (!pedidos || pedidos.length === 0) {
+      contenedor.appendChild(
+        elemento('p', 'No hay pedidos pendientes ni en preparación.', 'empty')
+      );
+
+      colaBarraSeleccionadoId = null;
+      return;
+    }
+
+    var existeSeleccion = pedidos.some(function (pedido) {
+      return String(pedido.id) === String(colaBarraSeleccionadoId);
+    });
+
+    if (!existeSeleccion) {
+      colaBarraSeleccionadoId = null;
+    }
+
+    pedidos.forEach(function (pedido) {
+      contenedor.appendChild(crearPedidoCola(pedido));
+    });
+  }
+
+  function tieneAccesoColaBarra() {
+    var rol = String(usuario?.rol || '').toUpperCase();
+    return rol === 'BARISTA' || rol === 'ADMIN';
+  }
+
+  async function cargarColaBarra() {
+    if (!tieneAccesoColaBarra() || colaBarraCargando || colaBarraMutandoId) {
+      return;
+    }
+
+    colaBarraCargando = true;
+
+    try {
+      var resultado = await window.consultar(CONSULTA_COLA_BARRA);
+
+      if (resultado?.errors?.length) {
+        throw new Error(resultado.errors[0].message);
+      }
+
+      var pedidos = resultado?.colaBarra;
+
+      if (!Array.isArray(pedidos)) {
+        throw new Error('No se pudo obtener la cola de barra.');
+      }
+
+      renderizarColaBarra(pedidos);
+    } catch (error) {
+      mostrarFeedbackColaBarra(
+        error.message || 'No se pudo cargar la cola de barra.',
+        false
+      );
+    } finally {
+      colaBarraCargando = false;
+    }
+  }
+
+  async function cambiarEstadoColaBarra(evento) {
+    var boton = evento.target.closest('[data-cola-accion="cambiar-estado"]');
+
+    if (!boton || !tieneAccesoColaBarra() || colaBarraMutandoId) {
+      return;
+    }
+
+    var pedidoId = boton.dataset.pedido;
+    var tarjeta = boton.closest('[data-cola-pedido]');
+    var estadoActual = tarjeta?.dataset.estado;
+
+    if (!pedidoId) return;
+
+    var siguienteEstado;
+
+    if (estadoActual === 'PENDIENTE') {
+      siguienteEstado = 'EN_PREPARACION';
+    } else if (estadoActual === 'EN_PREPARACION') {
+      siguienteEstado = 'LISTO';
+    } else {
+      return;
+    }
+
+    colaBarraMutandoId = pedidoId;
+
+    try {
+      var resultado = await window.consultar(
+        MUTACION_CAMBIAR_ESTADO_COLA,
+        {
+          id: pedidoId,
+          estado: siguienteEstado
+        }
+      );
+
+      if (resultado?.errors?.length) {
+        throw new Error(resultado.errors[0].message);
+      }
+
+      if (!resultado?.cambiarEstadoPedido) {
+        throw new Error('No se pudo actualizar el estado del pedido.');
+      }
+
+      mostrarFeedbackColaBarra('Estado del pedido actualizado.', true);
+    } catch (error) {
+      mostrarFeedbackColaBarra(
+        error.message || 'No se pudo actualizar el pedido.',
+        false
+      );
+    } finally {
+      colaBarraMutandoId = null;
+    }
+
+    await cargarColaBarra();
+  }
+
+  function seleccionarPedidoColaBarra(evento) {
+    var pedido = evento.target.closest('[data-cola-pedido]');
+
+    if (!pedido) return;
+
+    colaBarraSeleccionadoId = pedido.dataset.colaPedido;
+  }
+
+  function iniciarActualizacionColaBarra() {
+    if (intervaloColaBarra || !tieneAccesoColaBarra()) return;
+
+    cargarColaBarra();
+
+    intervaloColaBarra = setInterval(function () {
+      cargarColaBarra();
+    }, 10000);
+  }
+
+  function detenerActualizacionColaBarra() {
+    if (intervaloColaBarra) {
+      clearInterval(intervaloColaBarra);
+      intervaloColaBarra = null;
+    }
+
+    colaBarraSeleccionadoId = null;
+  }
+
+  function configurarAccesoColaBarra() {
+    var tab = $('#tab-cola-barra');
+
+    if (!tab) return;
+
+    var tieneAcceso = tieneAccesoColaBarra();
+
+    tab.hidden = !tieneAcceso;
+
+    if (tieneAcceso) {
+      iniciarActualizacionColaBarra();
+    } else {
+      detenerActualizacionColaBarra();
+    }
   }
 
   /* ------------------------------------------------------------- productos */
@@ -486,11 +801,13 @@
     var tab = evento.target.closest('.tab');
     if (!tab) return;
     var vista = tab.getAttribute('data-vista');
+    if (vista === 'cola-barra' && !tieneAccesoColaBarra()) return;
     $$('.tab').forEach(function (t) { t.classList.remove('is-active'); });
     tab.classList.add('is-active');
     $$('.tab-panel').forEach(function (p) {
       p.classList.toggle('is-active', p.getAttribute('data-panel') === vista);
     });
+    if (vista === 'cola-barra') cargarColaBarra();
   }
 
   /* ------------------------------------------------------------------ init */
@@ -505,6 +822,9 @@
     $('#btn-logout').addEventListener('click', cerrarSesion);
     $('#btn-refrescar').addEventListener('click', cargarTodo);
     $('#tabs').addEventListener('click', activarTab);
+    $('#btn-refrescar-cola').addEventListener('click', cargarColaBarra);
+    $('#cola-barra-lista').addEventListener('click', seleccionarPedidoColaBarra);
+    $('#cola-barra-lista').addEventListener('click', cambiarEstadoColaBarra);
     $('#tabla-pedidos').addEventListener('change', cambiarEstado);
     $('#tabla-productos').addEventListener('click', borrarProducto);
     $('#form-producto').addEventListener('submit', guardarProducto);
