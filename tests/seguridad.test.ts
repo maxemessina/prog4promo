@@ -410,7 +410,7 @@ describe('Seguridad · CSRF', () => {
       { sinToken: () => http.patch('/api/pedidos/0/estado'), conToken: () => http.patch('/api/pedidos/0/estado', { estado: 'listo' }), esperado: 404 },
       { sinToken: () => http.delete('/api/comentarios/0'), conToken: () => http.delete('/api/comentarios/0'), esperado: 404 },
       { sinToken: () => http.put('/api/admin/usuarios/0'), conToken: () => http.put('/api/admin/usuarios/0'), esperado: 404 },
-      { sinToken: () => http.post('/api/admin/subir-archivo'), conToken: () => http.post('/api/admin/subir-archivo'), esperado: 400 },
+      { sinToken: () => http.post('/api/admin/imagenes'), conToken: () => http.post('/api/admin/imagenes'), esperado: 400 },
       { sinToken: () => http.post('/api/admin/probar-conexion'), conToken: () => http.post('/api/admin/probar-conexion'), esperado: 400 },
       { sinToken: () => http.post('/api/auth/logout'), conToken: () => http.post('/api/auth/logout'), esperado: 200 },
     ];
@@ -529,7 +529,7 @@ describe('Seguridad · Validación de entrada', () => {
     const contenido = Buffer.from('<script>alert(1)</script>').toString('base64');
 
     const res = await http
-      .post('/api/admin/subir-archivo', { nombre: 'prueba.html', contenidoBase64: contenido })
+      .post('/api/admin/imagenes', { nombre: 'prueba.html', contenidoBase64: contenido })
       .set('X-CSRF-Token', token);
 
     if (res.status === 200) {
@@ -551,7 +551,7 @@ describe('Seguridad · Validación de entrada', () => {
     // Path traversal: el nombre del cliente no puede escribir fuera de uploads.
     const nombreMalicioso = '../../pwned-prueba.html';
     await http
-      .post('/api/admin/subir-archivo', {
+      .post('/api/admin/imagenes', {
         nombre: nombreMalicioso,
         contenidoBase64: contenido,
       })
