@@ -1,3 +1,5 @@
+import { productosGraphqlRespuestaSchema } from '../schemas/productoSchema';
+
 const CONSULTA_PRODUCTOS = `
   query Productos {
     productos {
@@ -27,5 +29,7 @@ export async function obtenerProductos() {
     window: ClienteGraphQL;
   }).window;
 
-  return cliente.consultar(CONSULTA_PRODUCTOS, {});
+  const respuesta = await cliente.consultar(CONSULTA_PRODUCTOS, {});
+
+  return productosGraphqlRespuestaSchema.parse(respuesta);
 }
