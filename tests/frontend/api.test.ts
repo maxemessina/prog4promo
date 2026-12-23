@@ -24,6 +24,7 @@ describe('API GraphQL del menú React', () => {
         expect(operacion).toContain('productos');
         expect(variables).toEqual({});
     });
+
     it('rechaza respuestas de productos que no cumplen el esquema', async () => {
         const consultar = vi.fn().mockResolvedValue({
             productos: [
@@ -104,6 +105,7 @@ describe('API GraphQL del menú React', () => {
         expect(operacion).toContain('pedido');
         expect(variables).toEqual({ id: '15' });
     });
+
     it('rechaza respuestas inválidas al crear un pedido', async () => {
         const consultar = vi.fn().mockResolvedValue({
             crearPedido: {
@@ -121,6 +123,7 @@ describe('API GraphQL del menú React', () => {
             crearPedido(5, [{ productoId: 1, cantidad: 2 }])
         ).rejects.toThrow();
     });
+
     it('rechaza respuestas inválidas al consultar un pedido', async () => {
         const consultar = vi.fn().mockResolvedValue({
             pedido: {
@@ -135,5 +138,17 @@ describe('API GraphQL del menú React', () => {
         vi.stubGlobal('window', { consultar });
 
         await expect(obtenerPedido('15')).rejects.toThrow();
+    });
+
+    it('rechaza cantidades inválidas antes de enviar el pedido a GraphQL', async () => {
+        const consultar = vi.fn();
+
+        vi.stubGlobal('window', { consultar });
+
+        await expect(
+            crearPedido(5, [{ productoId: 1, cantidad: 0 }])
+        ).rejects.toThrow();
+
+        expect(consultar).not.toHaveBeenCalled();
     });
 });
