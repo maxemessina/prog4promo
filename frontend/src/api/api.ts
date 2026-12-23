@@ -1,7 +1,10 @@
+
 import { productosGraphqlRespuestaSchema } from '../schemas/productoSchema';
 import {
-    crearPedidoGraphqlRespuestaSchema, 
+    crearPedidoGraphqlRespuestaSchema,
     obtenerPedidoGraphqlRespuestaSchema,
+    nuevoPedidoVariablesSchema,
+    consultaPedidoVariablesSchema,
 } from '../schemas/pedidoSchema';
 
 const CONSULTA_PRODUCTOS = `
@@ -91,7 +94,7 @@ export async function crearPedido(
         window: ClienteGraphQL;
     }).window;
 
-    const respuesta = await cliente.consultar(CREAR_PEDIDO, {
+    const variables = nuevoPedidoVariablesSchema.parse({
         input: {
             mesaId,
             items: items.map((item) => ({
@@ -101,6 +104,8 @@ export async function crearPedido(
         },
     });
 
+    const respuesta = await cliente.consultar(CREAR_PEDIDO, variables);
+
     return crearPedidoGraphqlRespuestaSchema.parse(respuesta);
 }
 
@@ -109,7 +114,9 @@ export async function obtenerPedido(id: string) {
         window: ClienteGraphQL;
     }).window;
 
-    const respuesta = await cliente.consultar(CONSULTA_PEDIDO, { id });
+    const variables = consultaPedidoVariablesSchema.parse({ id });
+
+    const respuesta = await cliente.consultar(CONSULTA_PEDIDO, variables);
 
     return obtenerPedidoGraphqlRespuestaSchema.parse(respuesta);
 }

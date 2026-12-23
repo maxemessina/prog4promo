@@ -1,3 +1,4 @@
+
 import { z } from 'zod';
 
 const estadoPedidoSchema = z.enum([
@@ -34,4 +35,23 @@ export const crearPedidoGraphqlRespuestaSchema = z.object({
 
 export const obtenerPedidoGraphqlRespuestaSchema = z.object({
     pedido: pedidoSchema.nullable(),
+});
+
+const itemNuevoPedidoSchema = z.object({
+    productoId: z.union([
+        z.string().min(1),
+        z.number().int().positive(),
+    ]),
+    cantidad: z.number().int().positive(),
+});
+
+export const nuevoPedidoVariablesSchema = z.object({
+    input: z.object({
+        mesaId: z.number().int().positive(),
+        items: z.array(itemNuevoPedidoSchema),
+    }),
+});
+
+export const consultaPedidoVariablesSchema = z.object({
+    id: z.string().min(1),
 });
