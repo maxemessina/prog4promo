@@ -37,6 +37,26 @@ const CREAR_PEDIDO = `
   }
 `;
 
+const CONSULTA_PEDIDO = `
+  query Pedido($id: ID!) {
+    pedido(id: $id) {
+      id
+      estado
+      total
+      creadoEn
+      items {
+        producto {
+          id
+          nombre
+          precio
+        }
+        cantidad
+        subtotal
+      }
+    }
+  }
+`;
+
 type ClienteGraphQL = {
     consultar: (
         operacion: string,
@@ -76,4 +96,12 @@ export async function crearPedido(
             })),
         },
     });
+}
+
+export async function obtenerPedido(id: string) {
+    const cliente = (globalThis as typeof globalThis & {
+        window: ClienteGraphQL;
+    }).window;
+
+    return cliente.consultar(CONSULTA_PEDIDO, { id });
 }
