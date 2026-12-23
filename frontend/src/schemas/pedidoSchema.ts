@@ -31,3 +31,7 @@ const pedidoSchema = z.object({
 export const crearPedidoGraphqlRespuestaSchema = z.object({
     crearPedido: pedidoSchema,
 });
+
+export const obtenerPedidoGraphqlRespuestaSchema = z.object({
+    pedido: pedidoSchema.nullable(),
+});
