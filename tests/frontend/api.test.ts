@@ -1,6 +1,6 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { crearPedido, obtenerProductos } from '../../frontend/src/api/api';
+import { crearPedido, obtenerProductos, obtenerPedido } from '../../frontend/src/api/api';
 
 describe('API GraphQL del menú React', () => {
     afterEach(() => {
@@ -72,5 +72,28 @@ describe('API GraphQL del menú React', () => {
                 ],
             },
         });
+    });
+    it('CA-5: consulta un pedido mediante una operación GraphQL nombrada', async () => {
+        const consultar = vi.fn().mockResolvedValue({
+            pedido: {
+                id: '15',
+                estado: 'PENDIENTE',
+                total: 5000,
+                creadoEn: '2026-12-23T15:00:00.000Z',
+                items: [],
+            },
+        });
+
+        vi.stubGlobal('window', { consultar });
+
+        await obtenerPedido('15');
+
+        expect(consultar).toHaveBeenCalledOnce();
+
+        const [operacion, variables] = consultar.mock.calls[0];
+
+        expect(operacion).toContain('query Pedido');
+        expect(operacion).toContain('pedido');
+        expect(variables).toEqual({ id: '15' });
     });
 });
