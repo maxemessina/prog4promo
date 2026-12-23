@@ -46,7 +46,13 @@ describe('API GraphQL del menú React', () => {
 
     it('CA-4: crea un pedido mediante la mutación GraphQL nombrada', async () => {
         const consultar = vi.fn().mockResolvedValue({
-            crearPedido: {},
+            crearPedido: {
+                id: '15',
+                estado: 'PENDIENTE',
+                total: 5000,
+                creadoEn: '2026-12-23T15:00:00.000Z',
+                items: [],
+            },
         });
 
         vi.stubGlobal('window', { consultar });

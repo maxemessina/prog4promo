@@ -1,4 +1,5 @@
 import { productosGraphqlRespuestaSchema } from '../schemas/productoSchema';
+import { crearPedidoGraphqlRespuestaSchema } from '../schemas/pedidoSchema';
 
 const CONSULTA_PRODUCTOS = `
   query Productos {
@@ -87,7 +88,7 @@ export async function crearPedido(
         window: ClienteGraphQL;
     }).window;
 
-    return cliente.consultar(CREAR_PEDIDO, {
+    const respuesta = await cliente.consultar(CREAR_PEDIDO, {
         input: {
             mesaId,
             items: items.map((item) => ({
@@ -96,6 +97,8 @@ export async function crearPedido(
             })),
         },
     });
+
+    return crearPedidoGraphqlRespuestaSchema.parse(respuesta);
 }
 
 export async function obtenerPedido(id: string) {

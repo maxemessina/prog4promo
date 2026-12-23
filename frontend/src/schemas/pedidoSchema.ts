@@ -1,0 +1,33 @@
+import { z } from 'zod';
+
+const estadoPedidoSchema = z.enum([
+    'PENDIENTE',
+    'EN_PREPARACION',
+    'LISTO',
+    'ENTREGADO',
+    'CANCELADO',
+]);
+
+const productoPedidoSchema = z.object({
+    id: z.string(),
+    nombre: z.string().min(1),
+    precio: z.number().nonnegative(),
+});
+
+const itemPedidoSchema = z.object({
+    producto: productoPedidoSchema,
+    cantidad: z.number().int().positive(),
+    subtotal: z.number().nonnegative(),
+});
+
+const pedidoSchema = z.object({
+    id: z.string(),
+    estado: estadoPedidoSchema,
+    total: z.number().nonnegative(),
+    creadoEn: z.string().min(1),
+    items: z.array(itemPedidoSchema),
+});
+
+export const crearPedidoGraphqlRespuestaSchema = z.object({
+    crearPedido: pedidoSchema,
+});
