@@ -43,6 +43,7 @@ describe('API GraphQL del menú React', () => {
 
         await expect(obtenerProductos()).rejects.toThrow();
     });
+
     it('CA-4: crea un pedido mediante la mutación GraphQL nombrada', async () => {
         const consultar = vi.fn().mockResolvedValue({
             crearPedido: {},
@@ -73,6 +74,7 @@ describe('API GraphQL del menú React', () => {
             },
         });
     });
+
     it('CA-5: consulta un pedido mediante una operación GraphQL nombrada', async () => {
         const consultar = vi.fn().mockResolvedValue({
             pedido: {
@@ -95,5 +97,22 @@ describe('API GraphQL del menú React', () => {
         expect(operacion).toContain('query Pedido');
         expect(operacion).toContain('pedido');
         expect(variables).toEqual({ id: '15' });
+    });
+    it('rechaza respuestas inválidas al crear un pedido', async () => {
+        const consultar = vi.fn().mockResolvedValue({
+            crearPedido: {
+                id: '15',
+                estado: 'ESTADO_INEXISTENTE',
+                total: 5000,
+                creadoEn: '2026-12-23T15:00:00.000Z',
+                items: [],
+            },
+        });
+
+        vi.stubGlobal('window', { consultar });
+
+        await expect(
+            crearPedido(5, [{ productoId: 1, cantidad: 2 }])
+        ).rejects.toThrow();
     });
 });
