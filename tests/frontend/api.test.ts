@@ -121,4 +121,19 @@ describe('API GraphQL del menú React', () => {
             crearPedido(5, [{ productoId: 1, cantidad: 2 }])
         ).rejects.toThrow();
     });
+    it('rechaza respuestas inválidas al consultar un pedido', async () => {
+        const consultar = vi.fn().mockResolvedValue({
+            pedido: {
+                id: '15',
+                estado: 'ESTADO_INEXISTENTE',
+                total: 5000,
+                creadoEn: '2026-12-23T15:00:00.000Z',
+                items: [],
+            },
+        });
+
+        vi.stubGlobal('window', { consultar });
+
+        await expect(obtenerPedido('15')).rejects.toThrow();
+    });
 });
