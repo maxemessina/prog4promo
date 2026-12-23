@@ -151,4 +151,14 @@ describe('API GraphQL del menú React', () => {
 
         expect(consultar).not.toHaveBeenCalled();
     });
+
+    it('rechaza identificadores vacíos antes de consultar el pedido en GraphQL', async () => {
+        const consultar = vi.fn();
+
+        vi.stubGlobal('window', { consultar });
+
+        await expect(obtenerPedido('')).rejects.toThrow();
+
+        expect(consultar).not.toHaveBeenCalled();
+    });
 });
