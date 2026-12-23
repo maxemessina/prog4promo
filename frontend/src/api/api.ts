@@ -17,19 +17,63 @@ const CONSULTA_PRODUCTOS = `
   }
 `;
 
+const CREAR_PEDIDO = `
+  mutation CrearPedido($input: NuevoPedidoInput!) {
+    crearPedido(input: $input) {
+      id
+      estado
+      total
+      creadoEn
+      items {
+        producto {
+          id
+          nombre
+          precio
+        }
+        cantidad
+        subtotal
+      }
+    }
+  }
+`;
+
 type ClienteGraphQL = {
-  consultar: (
-    operacion: string,
-    variables?: Record<string, unknown>
-  ) => Promise<unknown>;
+    consultar: (
+        operacion: string,
+        variables?: Record<string, unknown>
+    ) => Promise<unknown>;
+};
+
+type ItemNuevoPedido = {
+    productoId: number | string;
+    cantidad: number;
 };
 
 export async function obtenerProductos() {
-  const cliente = (globalThis as typeof globalThis & {
-    window: ClienteGraphQL;
-  }).window;
+    const cliente = (globalThis as typeof globalThis & {
+        window: ClienteGraphQL;
+    }).window;
 
-  const respuesta = await cliente.consultar(CONSULTA_PRODUCTOS, {});
+    const respuesta = await cliente.consultar(CONSULTA_PRODUCTOS, {});
 
-  return productosGraphqlRespuestaSchema.parse(respuesta);
+    return productosGraphqlRespuestaSchema.parse(respuesta);
+}
+
+export async function crearPedido(
+    mesaId: number,
+    items: ItemNuevoPedido[]
+) {
+    const cliente = (globalThis as typeof globalThis & {
+        window: ClienteGraphQL;
+    }).window;
+
+    return cliente.consultar(CREAR_PEDIDO, {
+        input: {
+            mesaId,
+            items: items.map((item) => ({
+                productoId: String(item.productoId),
+                cantidad: item.cantidad,
+            })),
+        },
+    });
 }
