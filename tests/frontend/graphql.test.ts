@@ -1,0 +1,182 @@
+
+// @vitest-environment jsdom
+
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { graphql, http, HttpResponse } from 'msw';
+import { setupServer } from 'msw/node';
+import {
+    obtenerProductos,
+    crearPedido,
+    obtenerPedido,
+} from '../../frontend/src/api/api';
+
+const graphqlApi = graphql.link('/graphql');
+
+const server = setupServer();
+
+const codigoCliente = readFileSync(
+    resolve(process.cwd(), 'src/public/js/graphql.js'),
+    'utf8'
+);
+
+function cargarClienteGraphQL() {
+    const fetchOriginal = globalThis.fetch;
+
+    window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(
+            typeof input === 'string' ? input : input.toString(),
+            window.location.origin
+        );
+
+        return fetchOriginal(url, init);
+    };
+
+    window.eval(codigoCliente);
+}
+
+describe('Integración del cliente GraphQL con MSW', () => {
+    beforeAll(() => {
+        server.listen({ onUnhandledRequest: 'error' });
+    });
+
+    afterEach(() => {
+        server.resetHandlers();
+    });
+
+    afterAll(() => {
+        server.close();
+    });
+
+    it('CA-2: consulta productos mediante graphql.query de MSW', async () => {
+        let variablesRecibidas: Record<string, unknown> | undefined;
+
+        server.use(
+            graphqlApi.query('Productos', ({ variables }) => {
+                variablesRecibidas = variables;
+
+                return HttpResponse.json({
+                    data: {
+                        productos: [],
+                    },
+                });
+            })
+        );
+
+        cargarClienteGraphQL();
+
+        const respuesta = await obtenerProductos();
+
+        expect(respuesta).toEqual({ productos: [] });
+        expect(variablesRecibidas).toEqual({});
+    });
+
+    it('CA-2: propaga errores GraphQL recibidos desde MSW', async () => {
+        server.use(
+            graphqlApi.query('Productos', () => {
+                return HttpResponse.json({
+                    errors: [
+                        {
+                            message: 'No se pudo consultar el catálogo.',
+                        },
+                    ],
+                });
+            })
+        );
+
+        cargarClienteGraphQL();
+
+        await expect(obtenerProductos()).rejects.toThrow(
+            'No se pudo consultar el catálogo.'
+        );
+    });
+
+    it('CA-2: crea pedidos mediante graphql.mutation de MSW y envía CSRF', async () => {
+        let variablesRecibidas: Record<string, unknown> | undefined;
+        let tokenRecibido: string | null = null;
+
+        server.use(
+            http.get('/api/csrf-token', () => {
+                return HttpResponse.json({
+                    token: 'token-prueba',
+                });
+            }),
+
+            graphqlApi.mutation('CrearPedido', ({ request, variables }) => {
+                variablesRecibidas = variables;
+                tokenRecibido = request.headers.get('X-CSRF-Token');
+
+                return HttpResponse.json({
+                    data: {
+                        crearPedido: {
+                            id: '15',
+                            estado: 'PENDIENTE',
+                            total: 5000,
+                            creadoEn: '2026-12-23T15:00:00.000Z',
+                            items: [],
+                        },
+                    },
+                });
+            })
+        );
+
+        cargarClienteGraphQL();
+
+        const respuesta = await crearPedido(5, [
+            { productoId: 1, cantidad: 2 },
+            { productoId: 3, cantidad: 1 },
+        ]);
+
+        expect(respuesta.crearPedido.id).toBe('15');
+        expect(variablesRecibidas).toEqual({
+            input: {
+                mesaId: 5,
+                items: [
+                    { productoId: '1', cantidad: 2 },
+                    { productoId: '3', cantidad: 1 },
+                ],
+            },
+        });
+        expect(tokenRecibido).toBe('token-prueba');
+    });
+    it('CA-2: consulta pedidos mediante graphql.query de MSW', async () => {
+        let variablesRecibidas: Record<string, unknown> | undefined;
+
+        server.use(
+            graphqlApi.query('Pedido', ({ variables }) => {
+                variablesRecibidas = variables;
+
+                return HttpResponse.json({
+                    data: {
+                        pedido: {
+                            id: '15',
+                            estado: 'PENDIENTE',
+                            total: 5000,
+                            creadoEn: '2026-12-23T15:00:00.000Z',
+                            items: [
+                                {
+                                    producto: {
+                                        id: '1',
+                                        nombre: 'Café expreso',
+                                        precio: 2500,
+                                    },
+                                    cantidad: 2,
+                                    subtotal: 5000,
+                                },
+                            ],
+                        },
+                    },
+                });
+            })
+        );
+
+        cargarClienteGraphQL();
+
+        const respuesta = await obtenerPedido('15');
+
+        expect(respuesta.pedido?.id).toBe('15');
+        expect(respuesta.pedido?.items).toHaveLength(1);
+        expect(variablesRecibidas).toEqual({ id: '15' });
+    });
+});
