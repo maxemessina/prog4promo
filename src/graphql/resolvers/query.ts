@@ -508,27 +508,54 @@ export const queryResolvers = {
     }));
   },
 
-  reportePorOrigen: async (_parent, args, contexto) => {
-  const usuario = contexto.sesion?.usuario;
+    reportePorOrigen: async (_parent, args, contexto) => {
+    const usuario = contexto.sesion?.usuario;
 
-  if (!usuario) {
-    throw new GraphQLError('Debés iniciar sesión para consultar los reportes', {
-      extensions: { code: 'UNAUTHENTICATED' },
-    });
-  }
+    if (!usuario) {
+      throw new GraphQLError('Debés iniciar sesión para consultar los reportes', {
+        extensions: { code: 'UNAUTHENTICATED' },
+      });
+    }
 
-  if (usuario.rol !== 'admin') {
-    throw new GraphQLError('No tenés permisos para consultar los reportes', {
-      extensions: { code: 'FORBIDDEN' },
-    });
-  }
+    if (usuario.rol !== 'admin') {
+      throw new GraphQLError('No tenés permisos para consultar los reportes', {
+        extensions: { code: 'FORBIDDEN' },
+      });
+    }
 
-  return obtenerReportePorOrigen(
-    args.desde ?? null,
-    args.hasta ?? null,
-    args.limit ?? 20,
-  );
-},
+    const fechaValida = (fecha: string | null | undefined): boolean => {
+      if (fecha == null) return true;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return false;
+
+      const [anio, mes, dia] = fecha.split('-').map(Number);
+      const fechaUtc = new Date(Date.UTC(anio, mes - 1, dia));
+
+      return (
+        fechaUtc.getUTCFullYear() === anio &&
+        fechaUtc.getUTCMonth() === mes - 1 &&
+        fechaUtc.getUTCDate() === dia
+      );
+    };
+
+    if (!fechaValida(args.desde) || !fechaValida(args.hasta)) {
+      throw new GraphQLError('Las fechas del reporte no son válidas.', {
+        extensions: { code: 'BAD_USER_INPUT' },
+      });
+    }
+
+    if (args.desde && args.hasta && args.desde > args.hasta) {
+      throw new GraphQLError(
+        'La fecha inicial no puede ser posterior a la fecha final.',
+        { extensions: { code: 'BAD_USER_INPUT' } },
+      );
+    }
+
+    return obtenerReportePorOrigen(
+      args.desde ?? null,
+      args.hasta ?? null,
+      args.limit ?? 20,
+    );
+  },
 
 
   usuarios: async (_parent, args, contexto) => {
