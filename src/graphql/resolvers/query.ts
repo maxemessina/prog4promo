@@ -208,15 +208,13 @@ export const queryResolvers = {
   }
 
   const productos = await listarProductos({
-    tipo,
-    variedad: filtro?.origen ?? undefined,
-    q: filtro?.texto ?? undefined,
-  });
+  tipo,
+  variedad: filtro?.origen ?? undefined,
+  q: filtro?.texto ?? undefined,
+  precioMax: filtro?.precioMax ?? undefined,
+});
 
   return productos
-    .filter((producto) =>
-      filtro?.precioMax == null || producto.precio <= filtro.precioMax
-    )
     .slice(0, limit ?? 20)
     .map(mapProductoGraphql);
 },
