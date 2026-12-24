@@ -60,7 +60,7 @@ const resolvers = {
   Mesa: mesaResolvers,
 } satisfies Resolvers<ContextoGraphql>;
 
-const server = new ApolloServer<ContextoGraphql>({
+export const server = new ApolloServer<ContextoGraphql>({
   typeDefs: schemaActivo,
   allowBatchedHttpRequests: false,
   includeStacktraceInErrorResponses: false,
