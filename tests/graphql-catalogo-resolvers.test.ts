@@ -80,6 +80,57 @@ describe('Resolvers GraphQL del catálogo', () => {
       precioMax: 7360,
     });
   });
+    it('CA-1: devuelve el precio calculado por el servicio sin recalcularlo', async () => {
+    vi.mocked(catalogoService.listar).mockResolvedValue([
+      {
+        id: 1,
+        nombre: 'Espresso Mediano Colombia',
+        tipo: 'espresso',
+        variedad: 'Colombia',
+        tamano: 'Mediano',
+        gramos: 27,
+        precio_base: 2500,
+        precio_por_gramo: 180,
+        descripcion: 'Espresso de prueba',
+        activo: true,
+        precio: 7360,
+      },
+    ]);
+
+    await iniciarServidor();
+
+    const respuesta = await server.executeOperation(
+      {
+        query: `
+          query Productos {
+            productos {
+              id
+              nombre
+              precio
+            }
+          }
+        `,
+      },
+      { contextValue: {} as ContextoGraphql },
+    );
+
+    expect(respuesta.body.kind).toBe('single');
+
+    if (respuesta.body.kind !== 'single') {
+      throw new Error('Se esperaba una respuesta única');
+    }
+
+    expect(respuesta.body.singleResult.errors).toBeUndefined();
+    expect(respuesta.body.singleResult.data).toMatchObject({
+      productos: [
+        {
+          id: '1',
+          nombre: 'Espresso Mediano Colombia',
+          precio: 7360,
+        },
+      ],
+    });
+  });
 
   it('CA-3: devuelve null cuando el producto no existe', async () => {
     vi.mocked(catalogoService.obtener).mockResolvedValue(null);

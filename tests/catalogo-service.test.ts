@@ -5,9 +5,10 @@ vi.mock('../src/db', () => ({
   query: vi.fn(),
 }));
 
-vi.mock('../src/catalogo', () => ({
-  calcularPrecio: vi.fn(() => 5000),
-}));
+vi.mock('../src/catalogo', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../src/catalogo')>();
+  return { ...original };
+});
 
 import * as db from '../src/db';
 import { listar } from '../src/services/catalogo.service';
@@ -34,7 +35,13 @@ describe('Servicio de catálogo', () => {
 
   it('CA-1: aplica el precio máximo al precio calculado del producto', async () => {
     vi.mocked(db.query).mockResolvedValue({
-      rows: [{ id: 1, nombre: 'Espresso de prueba' }],
+      rows: [{
+  id: 1,
+  nombre: 'Espresso de prueba',
+  gramos: 27,
+  precio_base: 2500,
+  precio_por_gramo: 180,
+}],
     } as never);
 
     const filtros = { precioMax: 4000 };
@@ -42,4 +49,24 @@ const productos = await listar(filtros as Parameters<typeof listar>[0] & { preci
 
     expect(productos).toHaveLength(0);
   });
+
+  it('CA-1: calcula correctamente el precio de Espresso Mediano Colombia', async () => {
+  vi.mocked(db.query).mockResolvedValue({
+    rows: [{
+      id: 1,
+      nombre: 'Espresso Mediano Colombia',
+      tipo: 'espresso',
+      variedad: 'Colombia',
+      tamano: 'Mediano',
+      gramos: 27,
+      precio_base: 2500,
+      precio_por_gramo: 180,
+      descripcion: 'Espresso de prueba',
+    }],
+  } as never);
+
+  const productos = await listar();
+
+  expect(productos[0].precio).toBe(7360);
+});
 });
