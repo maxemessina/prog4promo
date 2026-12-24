@@ -10,6 +10,7 @@ import {
     obtenerProductos,
     crearPedido,
     obtenerPedido,
+    iniciarSesion,
 } from '../../frontend/src/api/api';
 
 const graphqlApi = graphql.link('/graphql');
@@ -233,5 +234,30 @@ describe('Integración del cliente GraphQL con MSW', () => {
         await expect(
             crearPedido(5, [{ productoId: 1, cantidad: 2 }])
         ).rejects.toThrow('No se pudo crear el pedido.');
+    });
+    it('CA-2: propaga errores GraphQL recibidos al iniciar sesión', async () => {
+        server.use(
+            http.get('/api/csrf-token', () => {
+                return HttpResponse.json({
+                    token: 'token-prueba',
+                });
+            }),
+
+            graphqlApi.mutation('LoginMenuTP3', () => {
+                return HttpResponse.json({
+                    errors: [
+                        {
+                            message: 'No se pudo iniciar sesión.',
+                        },
+                    ],
+                });
+            })
+        );
+
+        cargarClienteGraphQL();
+
+        await expect(
+            iniciarSesion('usuario', 'contrasena')
+        ).rejects.toThrow('No se pudo iniciar sesión.');
     });
 });
