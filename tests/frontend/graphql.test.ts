@@ -53,7 +53,7 @@ describe('Integración del cliente GraphQL con MSW', () => {
         let variablesRecibidas: Record<string, unknown> | undefined;
 
         server.use(
-            graphqlApi.query('Productos', ({ variables }) => {
+            graphqlApi.query('ProductosMenuTP3', ({ variables }) => {
                 variablesRecibidas = variables;
 
                 return HttpResponse.json({
@@ -68,13 +68,13 @@ describe('Integración del cliente GraphQL con MSW', () => {
 
         const respuesta = await obtenerProductos();
 
-        expect(respuesta).toEqual({ productos: [] });
+        expect(respuesta).toEqual([]);
         expect(variablesRecibidas).toEqual({});
     });
 
     it('CA-2: propaga errores GraphQL recibidos desde MSW', async () => {
         server.use(
-            graphqlApi.query('Productos', () => {
+            graphqlApi.query('ProductosMenuTP3', () => {
                 return HttpResponse.json({
                     errors: [
                         {
@@ -103,7 +103,7 @@ describe('Integración del cliente GraphQL con MSW', () => {
                 });
             }),
 
-            graphqlApi.mutation('CrearPedido', ({ request, variables }) => {
+            graphqlApi.mutation('CrearPedidoMenuTP3', ({ request, variables }) => {
                 variablesRecibidas = variables;
                 tokenRecibido = request.headers.get('X-CSRF-Token');
 
@@ -111,10 +111,28 @@ describe('Integración del cliente GraphQL con MSW', () => {
                     data: {
                         crearPedido: {
                             id: '15',
+                            mesa: {
+                                id: '5',
+                                numero: 5,
+                            },
                             estado: 'PENDIENTE',
-                            total: 5000,
-                            creadoEn: '2026-12-23T15:00:00.000Z',
-                            items: [],
+                            items: [
+                                {
+                                    producto: {
+                                        id: '1',
+                                    },
+                                    cantidad: 2,
+                                    subtotal: 5000,
+                                },
+                                {
+                                    producto: {
+                                        id: '3',
+                                    },
+                                    cantidad: 1,
+                                    subtotal: 2500,
+                                },
+                            ],
+                            total: 7500,
                         },
                     },
                 });
@@ -128,7 +146,13 @@ describe('Integración del cliente GraphQL con MSW', () => {
             { productoId: 3, cantidad: 1 },
         ]);
 
-        expect(respuesta.crearPedido.id).toBe('15');
+        expect(respuesta.id).toBe(15);
+        expect(respuesta.mesaId).toBe(5);
+        expect(respuesta.items).toEqual([
+            { productoId: 1, cantidad: 2 },
+            { productoId: 3, cantidad: 1 },
+        ]);
+
         expect(variablesRecibidas).toEqual({
             input: {
                 mesaId: 5,
@@ -138,33 +162,36 @@ describe('Integración del cliente GraphQL con MSW', () => {
                 ],
             },
         });
+
         expect(tokenRecibido).toBe('token-prueba');
     });
+
     it('CA-2: consulta pedidos mediante graphql.query de MSW', async () => {
         let variablesRecibidas: Record<string, unknown> | undefined;
 
         server.use(
-            graphqlApi.query('Pedido', ({ variables }) => {
+            graphqlApi.query('PedidoMenuTP3', ({ variables }) => {
                 variablesRecibidas = variables;
 
                 return HttpResponse.json({
                     data: {
                         pedido: {
                             id: '15',
+                            mesa: {
+                                id: '5',
+                                numero: 5,
+                            },
                             estado: 'PENDIENTE',
-                            total: 5000,
-                            creadoEn: '2026-12-23T15:00:00.000Z',
                             items: [
                                 {
                                     producto: {
                                         id: '1',
-                                        nombre: 'Café expreso',
-                                        precio: 2500,
                                     },
                                     cantidad: 2,
                                     subtotal: 5000,
                                 },
                             ],
+                            total: 5000,
                         },
                     },
                 });
@@ -175,8 +202,36 @@ describe('Integración del cliente GraphQL con MSW', () => {
 
         const respuesta = await obtenerPedido('15');
 
-        expect(respuesta.pedido?.id).toBe('15');
-        expect(respuesta.pedido?.items).toHaveLength(1);
+        expect(respuesta.id).toBe(15);
+        expect(respuesta.mesaId).toBe(5);
+        expect(respuesta.items).toEqual([
+            { productoId: 1, cantidad: 2 },
+        ]);
         expect(variablesRecibidas).toEqual({ id: '15' });
+    });
+    it('CA-2: propaga errores GraphQL recibidos al crear un pedido', async () => {
+        server.use(
+            http.get('/api/csrf-token', () => {
+                return HttpResponse.json({
+                    token: 'token-prueba',
+                });
+            }),
+
+            graphqlApi.mutation('CrearPedidoMenuTP3', () => {
+                return HttpResponse.json({
+                    errors: [
+                        {
+                            message: 'No se pudo crear el pedido.',
+                        },
+                    ],
+                });
+            })
+        );
+
+        cargarClienteGraphQL();
+
+        await expect(
+            crearPedido(5, [{ productoId: 1, cantidad: 2 }])
+        ).rejects.toThrow('No se pudo crear el pedido.');
     });
 });
