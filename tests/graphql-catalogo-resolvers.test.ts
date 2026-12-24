@@ -1,0 +1,141 @@
+
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { ApolloServer } from '@apollo/server';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import type { ContextoGraphql } from '../src/graphql/contexto';
+import * as catalogoService from '../src/services/catalogo.service';
+import { queryResolvers } from '../src/graphql/resolvers/query';
+
+vi.mock('../src/services/catalogo.service', () => ({
+  listar: vi.fn(),
+  obtener: vi.fn(),
+}));
+
+const typeDefs = readFileSync(
+  path.join(process.cwd(), 'src/graphql/schema.graphql'),
+  'utf8',
+);
+
+describe('Resolvers GraphQL del catálogo', () => {
+  let server: ApolloServer<ContextoGraphql>;
+
+  afterEach(async () => {
+    if (server) await server.stop();
+    vi.clearAllMocks();
+  });
+
+  async function iniciarServidor() {
+    server = new ApolloServer<ContextoGraphql>({
+      typeDefs,
+      resolvers: {
+        Query: queryResolvers,
+      },
+    });
+
+    await server.start();
+  }
+
+  it('CA-1: delega los filtros combinados, incluido el precio máximo, al servicio', async () => {
+    vi.mocked(catalogoService.listar).mockResolvedValue([]);
+
+    await iniciarServidor();
+
+    const respuesta = await server.executeOperation(
+      {
+        query: `
+          query Productos($filtro: FiltroProductos) {
+            productos(filtro: $filtro) {
+              id
+              nombre
+              precio
+            }
+          }
+        `,
+        variables: {
+          filtro: {
+            tipo: 'EXPRESO',
+            origen: 'Colombia',
+            texto: 'espresso',
+            precioMax: 7360,
+          },
+        },
+      },
+      { contextValue: {} as ContextoGraphql },
+    );
+
+    expect(respuesta.body.kind).toBe('single');
+
+    if (respuesta.body.kind !== 'single') {
+      throw new Error('Se esperaba una respuesta única');
+    }
+
+    expect(respuesta.body.singleResult.errors).toBeUndefined();
+
+    expect(catalogoService.listar).toHaveBeenCalledWith({
+      tipo: 'espresso',
+      variedad: 'Colombia',
+      q: 'espresso',
+      precioMax: 7360,
+    });
+  });
+
+  it('CA-3: devuelve null cuando el producto no existe', async () => {
+    vi.mocked(catalogoService.obtener).mockResolvedValue(null);
+
+    await iniciarServidor();
+
+    const respuesta = await server.executeOperation(
+      {
+        query: `
+          query Producto {
+            producto(id: "999999") {
+              id
+            }
+          }
+        `,
+      },
+      { contextValue: {} as ContextoGraphql },
+    );
+
+    expect(respuesta.body.kind).toBe('single');
+
+    if (respuesta.body.kind !== 'single') {
+      throw new Error('Se esperaba una respuesta única');
+    }
+
+    expect(respuesta.body.singleResult.errors).toBeUndefined();
+    expect(respuesta.body.singleResult.data).toEqual({
+      producto: null,
+    });
+  });
+
+  it('CA-4: rechaza un ID de producto inválido con BAD_USER_INPUT', async () => {
+    await iniciarServidor();
+
+    const respuesta = await server.executeOperation(
+      {
+        query: `
+          query Producto {
+            producto(id: "abc") {
+              id
+            }
+          }
+        `,
+      },
+      { contextValue: {} as ContextoGraphql },
+    );
+
+    expect(respuesta.body.kind).toBe('single');
+
+    if (respuesta.body.kind !== 'single') {
+      throw new Error('Se esperaba una respuesta única');
+    }
+
+    expect(respuesta.body.singleResult.errors?.[0]?.extensions?.code)
+      .toBe('BAD_USER_INPUT');
+
+    expect(catalogoService.obtener).not.toHaveBeenCalled();
+  });
+});
