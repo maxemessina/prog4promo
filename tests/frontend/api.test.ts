@@ -1,6 +1,6 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { crearPedido, obtenerProductos, obtenerPedido } from '../../frontend/src/api/api';
+import { crearPedido, obtenerProductos, obtenerPedido, iniciarSesion } from '../../frontend/src/api/api';
 
 describe('API GraphQL del menú React', () => {
     afterEach(() => {
@@ -49,10 +49,19 @@ describe('API GraphQL del menú React', () => {
         const consultar = vi.fn().mockResolvedValue({
             crearPedido: {
                 id: '15',
+                mesa: {
+                    id: '5',
+                    numero: 5,
+                },
                 estado: 'PENDIENTE',
+                items: [
+                    {
+                        producto: { id: '1' },
+                        cantidad: 2,
+                        subtotal: 5000,
+                    },
+                ],
                 total: 5000,
-                creadoEn: '2026-12-23T15:00:00.000Z',
-                items: [],
             },
         });
 
@@ -86,10 +95,19 @@ describe('API GraphQL del menú React', () => {
         const consultar = vi.fn().mockResolvedValue({
             pedido: {
                 id: '15',
+                mesa: {
+                    id: '5',
+                    numero: 5,
+                },
                 estado: 'PENDIENTE',
+                items: [
+                    {
+                        producto: { id: '1' },
+                        cantidad: 2,
+                        subtotal: 5000,
+                    },
+                ],
                 total: 5000,
-                creadoEn: '2026-12-23T15:00:00.000Z',
-                items: [],
             },
         });
 
@@ -110,10 +128,19 @@ describe('API GraphQL del menú React', () => {
         const consultar = vi.fn().mockResolvedValue({
             crearPedido: {
                 id: '15',
-                estado: 'ESTADO_INEXISTENTE',
+                mesa: {
+                    id: '5',
+                    numero: 5,
+                },
+                estado: 'ESTADO_INVALIDO',
+                items: [
+                    {
+                        producto: { id: '1' },
+                        cantidad: 2,
+                        subtotal: 5000,
+                    },
+                ],
                 total: 5000,
-                creadoEn: '2026-12-23T15:00:00.000Z',
-                items: [],
             },
         });
 
@@ -128,10 +155,19 @@ describe('API GraphQL del menú React', () => {
         const consultar = vi.fn().mockResolvedValue({
             pedido: {
                 id: '15',
-                estado: 'ESTADO_INEXISTENTE',
+                mesa: {
+                    id: '5',
+                    numero: 5,
+                },
+                estado: 'ESTADO_INVALIDO',
+                items: [
+                    {
+                        producto: { id: '1' },
+                        cantidad: 2,
+                        subtotal: 5000,
+                    },
+                ],
                 total: 5000,
-                creadoEn: '2026-12-23T15:00:00.000Z',
-                items: [],
             },
         });
 
@@ -158,6 +194,17 @@ describe('API GraphQL del menú React', () => {
         vi.stubGlobal('window', { consultar });
 
         await expect(obtenerPedido('')).rejects.toThrow();
+
+        expect(consultar).not.toHaveBeenCalled();
+    });
+    it('rechaza credenciales vacías antes de enviar el login a GraphQL', async () => {
+        const consultar = vi.fn();
+
+        vi.stubGlobal('window', { consultar });
+
+        await expect(
+            iniciarSesion('', 'contrasena')
+        ).rejects.toThrow();
 
         expect(consultar).not.toHaveBeenCalled();
     });
