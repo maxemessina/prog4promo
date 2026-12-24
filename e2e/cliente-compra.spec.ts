@@ -26,11 +26,11 @@ const graphql = async (
 
 test('cliente crea pedido y barista lo prepara hasta LISTO', async ({ playwright }) => {
   const clienteRequest = await playwright.request.newContext({
-    baseURL: 'http://127.0.0.1:3101',
+    baseURL: process.env.E2E_BASE_URL ?? 'http://localhost:3000',
   });
 
   const baristaRequest = await playwright.request.newContext({
-    baseURL: 'http://127.0.0.1:3101',
+    baseURL: process.env.E2E_BASE_URL ?? 'http://localhost:3000',
   });
 
   try {

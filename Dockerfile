@@ -4,23 +4,40 @@
 
 FROM node:22-alpine
 
+# Instalar dependencias necesarias para Playwright/Navegadores
+RUN apk add --no-cache \
+    udev \
+    chromium \
+    nss \
+    freetype \
+    harfbuzz \
+    ca-certificates \
+    ttf-freefont
+
+ENV PLAYWRIGHT_BROWSERS_PATH=/app/ms-playwright
+ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
+
 LABEL org.opencontainers.image.title="Cafetería Origen" \
       org.opencontainers.image.description="Sitio web + API para el práctico de Ciberseguridad"
 
 WORKDIR /app
 
-COPY package.json package-lock.json tsconfig.json codegen.yml ./
+COPY package.json package-lock.json tsconfig.json codegen.yml playwright.config.ts ./
 RUN npm ci --engine-strict --no-audit --no-fund
 
 COPY src ./src
 COPY scripts ./scripts
 COPY tests ./tests
+COPY e2e ./e2e
 COPY openspec ./openspec
 
 COPY docker-compose.yml Dockerfile ./
 
-RUN mkdir -p /app/uploads \
-    && chown -R node:node /app/uploads
+RUN mkdir -p /app/uploads /app/test-results \
+    && chown -R node:node /app/uploads /app/test-results
+
+RUN mkdir -p /tmp/playwright-test-results \
+    && chown -R node:node /tmp/playwright-test-results    
 
 USER node
 
