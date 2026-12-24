@@ -1,3 +1,4 @@
+
 import * as db from '../db';
 import { calcularPrecio } from '../catalogo';
 import type { DatosProducto, Producto, ProductoConPrecio } from '../tipos';
@@ -7,6 +8,7 @@ export interface FiltrosCatalogo {
   tipo?: string;
   variedad?: string;
   q?: string;
+  precioMax?: number;
 }
 
 /** Datos que manda el panel de administración al crear o editar. */
@@ -21,20 +23,16 @@ type Id = number | string;
  * -----------------------------------------------------------------------------
  * FALLA — Inyección SQL (OWASP A03:2021)
  * -----------------------------------------------------------------------------
- * Los filtros del catálogo (tipo, variedad, búsqueda) se concatenan en el
- * texto SQL. Un valor con comillas rompe la consulta y permite modificar su
- * lógica: ampliar el conjunto de resultados, leer otras tablas mediante UNION
- * o incluso borrar datos.
- *
- * Corrección: consultas parametrizadas con $1, $2, ... y listas blancas
- * (validar que `tipo` sea uno de los valores conocidos antes de usarlo).
+ * Los filtros del catálogo se aplican mediante consultas parametrizadas.
+ * Los valores nunca se concatenan directamente en el SQL.
  * -----------------------------------------------------------------------------
  */
 
 /** Lista productos aplicando los filtros del menú. */
-/** Lista productos aplicando los filtros del menú. */
-export async function listar(filtros: FiltrosCatalogo = {}): Promise<ProductoConPrecio[]> {
-  const { tipo, variedad, q } = filtros;
+export async function listar(
+  filtros: FiltrosCatalogo = {},
+): Promise<ProductoConPrecio[]> {
+  const { tipo, variedad, q, precioMax } = filtros;
 
   const condiciones = ['activo = true'];
   const valores: unknown[] = [];
@@ -52,7 +50,14 @@ export async function listar(filtros: FiltrosCatalogo = {}): Promise<ProductoCon
   if (q) {
     valores.push(`%${q}%`);
     condiciones.push(
-      `(nombre ILIKE $${valores.length} OR descripcion ILIKE $${valores.length})`
+      `(nombre ILIKE $${valores.length} OR descripcion ILIKE $${valores.length})`,
+    );
+  }
+
+  if (precioMax !== undefined) {
+    valores.push(precioMax);
+    condiciones.push(
+      `(COALESCE(gramos, 0) * COALESCE(precio_por_gramo, 0) + COALESCE(precio_base, 0)) <= $${valores.length}`,
     );
   }
 
@@ -66,11 +71,12 @@ export async function listar(filtros: FiltrosCatalogo = {}): Promise<ProductoCon
 
   return rows.map((p) => ({ ...p, precio: calcularPrecio(p) }));
 }
-/** Obtiene un producto por id. */
+
+/** Obtiene un producto activo por id. */
 export async function obtener(id: Id): Promise<ProductoConPrecio | null> {
   const { rows } = await db.query<Producto>(
-    'SELECT * FROM productos WHERE id = $1',
-    [id]
+    'SELECT * FROM productos WHERE id = $1 AND activo = true',
+    [id],
   );
 
   if (!rows[0]) return null;
@@ -93,13 +99,17 @@ export async function crear(datos: DatosProductoEntrada): Promise<Producto> {
       datos.precio_base ?? 0,
       datos.precio_por_gramo ?? 0,
       datos.descripcion || '',
-    ]
+    ],
   );
+
   return rows[0];
 }
 
 /** Actualiza un producto. */
-export async function actualizar(id: Id, datos: DatosProductoEntrada): Promise<Producto | null> {
+export async function actualizar(
+  id: Id,
+  datos: DatosProductoEntrada,
+): Promise<Producto | null> {
   const { rows } = await db.query<Producto>(
     `UPDATE productos
         SET nombre = $1, tipo = $2, variedad = $3, tamano = $4, gramos = $5,
@@ -117,8 +127,9 @@ export async function actualizar(id: Id, datos: DatosProductoEntrada): Promise<P
       datos.descripcion || '',
       datos.activo !== false,
       id,
-    ]
+    ],
   );
+
   return rows[0] || null;
 }
 
@@ -126,15 +137,17 @@ export async function actualizar(id: Id, datos: DatosProductoEntrada): Promise<P
 export async function eliminar(id: Id): Promise<Producto | null> {
   const { rows } = await db.query<Producto>(
     'UPDATE productos SET activo = false WHERE id = $1 RETURNING *',
-    [id]
+    [id],
   );
+
   return rows[0] || null;
 }
 
 /** Lista las variedades disponibles en el catálogo. */
 export async function variedades(): Promise<string[]> {
   const { rows } = await db.query<{ variedad: string }>(
-    "SELECT DISTINCT variedad FROM productos WHERE variedad IS NOT NULL ORDER BY variedad"
+    'SELECT DISTINCT variedad FROM productos WHERE variedad IS NOT NULL ORDER BY variedad',
   );
+
   return rows.map((r) => r.variedad);
 }
