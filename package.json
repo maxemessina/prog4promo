@@ -7,6 +7,7 @@
   "scripts": {
     "start": "node --import tsx src/server.ts",
     "dev": "node --import tsx --watch src/server.ts",
+    "build:frontend": "vite build --config vite.config.ts",
     "codegen": "graphql-codegen --require tsx/cjs --config codegen.yml",
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test --test-concurrency=1 tests/productos.test.ts tests/pedidos.test.ts tests/auth.test.ts tests/reportes.test.ts && npm run test:graphql",
@@ -23,6 +24,7 @@
   "dependencies": {
     "@apollo/server": "4.13.0",
     "bcryptjs": "^2.4.3",
+    "bootstrap": "^5.3.8",
     "ci": "^2.3.0",
     "dataloader": "^2.2.3",
     "express": "^4.19.2",
@@ -32,6 +34,7 @@
     "pg": "^8.12.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "sass": "^1.93.2",
     "tsx": "^4.19.2",
     "zod": "^3.25.76"
   },

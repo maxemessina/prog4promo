@@ -1,6 +1,13 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { crearPedido, obtenerProductos, obtenerPedido, iniciarSesion } from '../../frontend/src/api/api';
+import {
+    crearPedido,
+    obtenerProductos,
+    obtenerPedido,
+    obtenerUsuarioActual,
+    iniciarSesion,
+    cerrarSesion,
+} from '../../frontend/src/api/api';
 
 describe('API GraphQL del menú React', () => {
     afterEach(() => {
@@ -207,5 +214,98 @@ describe('API GraphQL del menú React', () => {
         ).rejects.toThrow();
 
         expect(consultar).not.toHaveBeenCalled();
+    });
+        it('valida una respuesta correcta al consultar el usuario actual', async () => {
+        const usuario = {
+            id: '1',
+            usuario: 'prueba',
+            rol: 'MOZO',
+        };
+
+        const consultar = vi.fn().mockResolvedValue({
+            yo: usuario,
+        });
+
+        vi.stubGlobal('window', { consultar });
+
+        await expect(obtenerUsuarioActual()).resolves.toEqual(usuario);
+    });
+
+    it('acepta una sesión sin usuario autenticado', async () => {
+        const consultar = vi.fn().mockResolvedValue({
+            yo: null,
+        });
+
+        vi.stubGlobal('window', { consultar });
+
+        await expect(obtenerUsuarioActual()).resolves.toBeNull();
+    });
+
+    it('rechaza una respuesta inválida al consultar el usuario actual', async () => {
+        const consultar = vi.fn().mockResolvedValue({
+            yo: {
+                id: '1',
+                usuario: 'prueba',
+                rol: 'ROL_INVALIDO',
+            },
+        });
+
+        vi.stubGlobal('window', { consultar });
+
+        await expect(obtenerUsuarioActual()).rejects.toThrow();
+    });
+
+    it('valida una respuesta correcta al iniciar sesión', async () => {
+        const usuario = {
+            id: '1',
+            usuario: 'prueba',
+            rol: 'MOZO',
+        };
+
+        const consultar = vi.fn().mockResolvedValue({
+            login: usuario,
+        });
+
+        vi.stubGlobal('window', { consultar });
+
+        await expect(
+            iniciarSesion('prueba', 'contrasena')
+        ).resolves.toEqual(usuario);
+    });
+
+    it('rechaza una respuesta inválida al iniciar sesión', async () => {
+        const consultar = vi.fn().mockResolvedValue({
+            login: {
+                id: '1',
+                usuario: 'prueba',
+                rol: 'ROL_INVALIDO',
+            },
+        });
+
+        vi.stubGlobal('window', { consultar });
+
+        await expect(
+            iniciarSesion('prueba', 'contrasena')
+        ).rejects.toThrow();
+    });
+
+    it('valida una respuesta correcta al cerrar sesión', async () => {
+        const consultar = vi.fn().mockResolvedValue({
+            logout: true,
+        });
+
+        vi.stubGlobal('window', { consultar });
+
+        await expect(cerrarSesion()).resolves.toBe(true);
+    });
+
+    it('rechaza una respuesta inválida al cerrar sesión', async () => {
+        const consultar = vi.fn().mockResolvedValue({
+            logout: 'true',
+        });
+
+        vi.stubGlobal('window', { consultar });
+
+        await expect(cerrarSesion()).rejects.toThrow();
     });
 });
