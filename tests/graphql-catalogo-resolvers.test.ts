@@ -4,6 +4,7 @@ import path from 'node:path';
 import { ApolloServer } from '@apollo/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { formatearError } from '../src/graphql/seguridad';
 import type { ContextoGraphql } from '../src/graphql/contexto';
 import * as catalogoService from '../src/services/catalogo.service';
 import { queryResolvers } from '../src/graphql/resolvers/query';
@@ -32,6 +33,7 @@ describe('Resolvers GraphQL del catálogo', () => {
       resolvers: {
         Query: queryResolvers,
       },
+      formatError: formatearError,
     });
 
     await server.start();
@@ -72,7 +74,6 @@ describe('Resolvers GraphQL del catálogo', () => {
     }
 
     expect(respuesta.body.singleResult.errors).toBeUndefined();
-
     expect(catalogoService.listar).toHaveBeenCalledWith({
       tipo: 'espresso',
       variedad: 'Colombia',
@@ -80,7 +81,8 @@ describe('Resolvers GraphQL del catálogo', () => {
       precioMax: 7360,
     });
   });
-    it('CA-1: devuelve el precio calculado por el servicio sin recalcularlo', async () => {
+
+  it('CA-1: devuelve el precio calculado por el servicio sin recalcularlo', async () => {
     vi.mocked(catalogoService.listar).mockResolvedValue([
       {
         id: 1,
@@ -130,6 +132,40 @@ describe('Resolvers GraphQL del catálogo', () => {
         },
       ],
     });
+  });
+
+  it('CA-3: oculta los detalles internos cuando falla el servicio de catálogo', async () => {
+    vi.mocked(catalogoService.listar).mockRejectedValue(
+      new Error('Detalle interno de la base de datos'),
+    );
+
+    await iniciarServidor();
+
+    const respuesta = await server.executeOperation(
+      {
+        query: `
+          query Productos {
+            productos {
+              id
+              precio
+            }
+          }
+        `,
+      },
+      { contextValue: {} as ContextoGraphql },
+    );
+
+    expect(respuesta.body.kind).toBe('single');
+
+    if (respuesta.body.kind !== 'single') {
+      throw new Error('Se esperaba una respuesta única');
+    }
+
+    const error = respuesta.body.singleResult.errors?.[0];
+
+    expect(error?.message).toBe('Error interno del servidor');
+    expect(error?.extensions?.code).toBe('INTERNAL_SERVER_ERROR');
+    expect(error?.message).not.toContain('Detalle interno');
   });
 
   it('CA-3: devuelve null cuando el producto no existe', async () => {
@@ -188,5 +224,38 @@ describe('Resolvers GraphQL del catálogo', () => {
       .toBe('BAD_USER_INPUT');
 
     expect(catalogoService.obtener).not.toHaveBeenCalled();
+  });
+
+  it('CA-4: rechaza un tipo de producto inválido con BAD_USER_INPUT', async () => {
+    await iniciarServidor();
+
+    const respuesta = await server.executeOperation(
+      {
+        query: `
+          query Productos($filtro: FiltroProductos) {
+            productos(filtro: $filtro) {
+              id
+            }
+          }
+        `,
+        variables: {
+          filtro: {
+            tipo: 'NO_EXISTE',
+          },
+        },
+      },
+      { contextValue: {} as ContextoGraphql },
+    );
+
+    expect(respuesta.body.kind).toBe('single');
+
+    if (respuesta.body.kind !== 'single') {
+      throw new Error('Se esperaba una respuesta única');
+    }
+
+    expect(respuesta.body.singleResult.errors?.[0]?.extensions?.code)
+      .toBe('BAD_USER_INPUT');
+
+    expect(catalogoService.listar).not.toHaveBeenCalled();
   });
 });
