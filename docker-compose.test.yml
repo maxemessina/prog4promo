@@ -7,7 +7,9 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     volumes:
       - prog4promo_datos_test:/var/lib/postgresql/data
-      - ./docker/initdb:/docker-entrypoint-initdb.d:ro
+      - ./docker/initdb/01-esquema.sql:/docker-entrypoint-initdb.d/01-esquema.sql:ro
+      - ./docker/initdb/02-usuario-aplicacion.sql:/docker-entrypoint-initdb.d/02-usuario-aplicacion.sql:ro
+      - ./docker/initdb/03-mesas.sql:/docker-entrypoint-initdb.d/03-mesas.sql:ro
       - ./docker/e2e/04-permisos-e2e.sql:/docker-entrypoint-initdb.d/04-permisos-e2e.sql:ro
     networks:
       - red_origen_test
