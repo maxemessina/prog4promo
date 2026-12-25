@@ -1,4 +1,5 @@
 import { GraphQLError } from 'graphql';
+import { z } from 'zod';
 
 import { calcularPrecio, NOTAS_ORIGEN } from '../../catalogo';
 import { pool } from '../../db';
@@ -95,6 +96,9 @@ function transicionPermitida(actual: EstadoPedido, siguiente: EstadoPedido): boo
       return false;
   }
 }
+
+const textoResenaSchema = z.string().max(500).refine((texto) => texto.trim().length > 0);
+const puntajeResenaSchema = z.number().int().min(1).max(5);
 
 export const mutationResolvers = {
   login: async (_parent, args, contexto) => {
@@ -439,13 +443,13 @@ export const mutationResolvers = {
       });
     }
 
-    if (args.texto.trim().length === 0 || args.texto.length > 500) {
+    if (!textoResenaSchema.safeParse(args.texto).success) {
       throw new GraphQLError('El texto debe tener entre 1 y 500 caracteres', {
         extensions: { code: 'BAD_USER_INPUT' },
       });
     }
 
-    if (!Number.isInteger(args.puntaje) || args.puntaje < 1 || args.puntaje > 5) {
+    if (!puntajeResenaSchema.safeParse(args.puntaje).success) {
       throw new GraphQLError('El puntaje debe ser un entero entre 1 y 5', {
         extensions: { code: 'BAD_USER_INPUT' },
       });
