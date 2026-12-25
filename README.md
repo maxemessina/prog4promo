@@ -73,6 +73,7 @@ docker compose up -d --build
 |---|---|
 | Sitio web | http://localhost:8080 |
 | Panel de administración | http://localhost:8080/admin.html |
+| Cola de barra (BARISTA o ADMIN) | http://localhost:8080/barra.html |
 | API | http://localhost:8080/api |
 | Healthcheck | http://localhost:8080/api/salud |
 

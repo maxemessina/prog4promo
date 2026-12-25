@@ -186,6 +186,9 @@
     $('#panel-bienvenida').textContent = 'Hola, ' + usuario.usuario;
     configurarAccesoColaBarra();
     cargarTodo();
+    if (window.location.pathname === '/barra.html' && tieneAccesoColaBarra()) {
+      $('#tab-cola-barra').click();
+    }
   }
 
   function cargarTodo() {
