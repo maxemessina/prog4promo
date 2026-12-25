@@ -11,7 +11,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test --test-concurrency=1 tests/productos.test.ts tests/pedidos.test.ts tests/auth.test.ts tests/reportes.test.ts && npm run test:graphql",
     "test:graphql:infra": "vitest run tests/graphql-infra.test.ts",
-    "test:graphql": "vitest run --maxWorkers=1 tests/graphql- tests/csrf-middleware.test.ts",
+    "test:graphql": "vitest run --maxWorkers=1 tests/graphql- tests/csrf-middleware.test.ts tests/catalogo-service.test.ts",
     "test:seguridad": "node --import tsx --test --test-concurrency=1 tests/seguridad.test.ts tests/seguridad-login.test.ts tests/seguridad-fuerza-bruta.test.ts",
     "test:todo": "npm test && npm run test:seguridad && npm run test:e2e",
     "check:security": "node --import tsx scripts/check-security.ts",

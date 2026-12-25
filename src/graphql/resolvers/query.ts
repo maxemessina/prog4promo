@@ -246,13 +246,10 @@ export const queryResolvers = {
       tipo,
       variedad: origen || undefined,
       q: filtro?.texto?.trim() || undefined,
+      precioMax: filtro?.precioMax ?? undefined,
     });
 
     return productos
-      .filter(
-        (producto) =>
-          filtro?.precioMax == null || producto.precio <= filtro.precioMax,
-      )
       .slice(0, limite)
       .map(mapProductoGraphql);
   },
@@ -260,7 +257,11 @@ export const queryResolvers = {
   producto: async (_parent, { id }) => {
     const idNumerico = Number(id);
 
-    if (!/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(idNumerico)) {
+    if (
+      !/^[1-9]\d*$/.test(id) ||
+      !Number.isSafeInteger(idNumerico) ||
+      idNumerico > 2147483647
+    ) {
       throw new GraphQLError('El identificador del producto no es válido.', {
         extensions: { code: 'BAD_USER_INPUT' },
       });
