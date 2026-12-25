@@ -29,6 +29,9 @@ import {
   probarConexion as ejecutarPruebaConexion,
 } from '../../services/conexion.service';
 
+const idUsuarioSchema = z.coerce.number().int().positive().max(2147483647);
+const hostConexionSchema = z.string().refine(hostPermitido);
+
 interface PedidoEstadoRow {
   id: number;
   mesa_id: number | null;
@@ -485,13 +488,13 @@ export const mutationResolvers = {
     });
   }
 
-  const usuarioId = Number(args.usuarioId);
-
-  if (!Number.isInteger(usuarioId) || usuarioId <= 0) {
+  const idValidado = idUsuarioSchema.safeParse(args.usuarioId);
+  if (!idValidado.success) {
     throw new GraphQLError('El ID del usuario no es válido', {
       extensions: { code: 'BAD_USER_INPUT' },
     });
   }
+  const usuarioId = idValidado.data;
 
   if (usuario.id === usuarioId) {
     throw new GraphQLError('No podés cambiar tu propio rol', {
@@ -540,7 +543,7 @@ export const mutationResolvers = {
     });
   }
 
-  if (!hostPermitido(args.host)) {
+  if (!hostConexionSchema.safeParse(args.host).success) {
     throw new GraphQLError('El servidor indicado no está permitido', {
       extensions: { code: 'BAD_USER_INPUT' },
     });
