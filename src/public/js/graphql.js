@@ -61,6 +61,8 @@
       });
     } catch {
       throw new Error('No se pudo conectar con el servidor.');
+    } finally {
+      if (esMutacion) solicitudTokenCsrf = null;
     }
 
     var resultado;
