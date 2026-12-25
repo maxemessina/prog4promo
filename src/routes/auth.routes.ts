@@ -1,6 +1,4 @@
 import express from "express";
-import rateLimit from "express-rate-limit";
-import { createHash } from "crypto";
 import * as usuarios from "../services/usuarios.service";
 import {
   crearSesion,
@@ -9,29 +7,15 @@ import {
   verificarCsrf,
 } from "../middleware/sesion";
 
+import {
+  loginPermitido,
+  registrarFalloLogin,
+} from "../services/login-rate-limit.service";
+
 const router = express.Router();
 
-const limitePorIp = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  limit: 5,
-  skipSuccessfulRequests: true,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { error: "Demasiados intentos. Intentá nuevamente más tarde." },
-});
 
-const limitePorCuenta = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  limit: 5,
-  skipSuccessfulRequests: true,
-  standardHeaders: true,
-  legacyHeaders: false,
-  keyGenerator: (req) => {
-    const username = typeof req.body?.username === "string" ? req.body.username : "";
-    return createHash("sha256").update(username).digest("hex");
-  },
-  message: { error: "Demasiados intentos. Intentá nuevamente más tarde." },
-});
+
 
 /**
  * Inicio de sesión.
@@ -43,23 +27,32 @@ const limitePorCuenta = rateLimit({
  *    incorrecta" → enumeración de usuarios.
  *  - El identificador de sesión no se regenera (fijación de sesión).
  */
-router.post("/login", verificarCsrf, limitePorIp, limitePorCuenta, async (req, res, next) => {
+router.post("/login", verificarCsrf, async (req, res, next) => {
   try {
     const { username, password } = req.body || {};
 
     if (!username || !password) {
-      return res.status(400).json({ error: "Falta usuario o contraseña." });
-    }
+  return res.status(400).json({ error: "Falta usuario o contraseña." });
+}
+
+const ip = req.ip || "desconocida";
+
+if (!loginPermitido(ip, username)) {
+  return res.status(429).json({
+    error: "Demasiados intentos. Intentá nuevamente más tarde.",
+  });
+}
 
     // La verificación de credenciales es la consulta concatenada (SQLi).
     const usuario = await usuarios.autenticar(username, password);
 
     if (!usuario) {
-      return res.status(401).json({
-        error: "Usuario o contraseña incorrectos.",
-      });
-    }
+  registrarFalloLogin(ip, username);
 
+  return res.status(401).json({
+    error: "Usuario o contraseña incorrectos.",
+  });
+}
     crearSesion(req, res, {
       id: usuario.id,
       username: usuario.username,

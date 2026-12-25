@@ -1,8 +1,13 @@
 import { GraphQLError } from 'graphql';
+import { z } from 'zod';
 
 import { calcularPrecio, NOTAS_ORIGEN } from '../../catalogo';
 import { pool } from '../../db';
 import { listar as listarComentarios } from '../../services/comentarios.service';
+import { listar as listarUsuarios } from '../../services/usuarios.service';
+import {
+  reportePorOrigen as obtenerReportePorOrigen,
+} from '../../services/reportes.service';
 import type { Numerico, Variedad } from '../../tipos';
 import type { ContextoGraphql } from '../contexto';
 import type {
@@ -12,9 +17,17 @@ import type {
   Rol as RolGraphql,
 } from '../generated/resolvers-types';
 import { EstadoPedido, TipoProducto } from '../generated/resolvers-types';
-import { operacionPendiente } from './pendiente';
 import { listar as listarProductos, obtener as obtenerProducto } from '../../services/catalogo.service';
 
+const fechaReporteSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((fecha) => {
+  const [anio, mes, dia] = fecha.split('-').map(Number);
+  const fechaUtc = new Date(Date.UTC(anio, mes - 1, dia));
+  return (
+    fechaUtc.getUTCFullYear() === anio &&
+    fechaUtc.getUTCMonth() === mes - 1 &&
+    fechaUtc.getUTCDate() === dia
+  );
+}).nullish();
 
 interface PedidoRow {
   id: number;
@@ -102,9 +115,9 @@ function mapProductoGraphql(producto: Awaited<ReturnType<typeof listarProductos>
     variedad: producto.variedad === null
       ? null
       : {
-          nombre: producto.variedad,
-          descripcion: NOTAS_ORIGEN[producto.variedad as Variedad],
-        },
+        nombre: producto.variedad,
+        descripcion: NOTAS_ORIGEN[producto.variedad as Variedad],
+      },
     precio: producto.precio,
   };
 }
@@ -243,13 +256,10 @@ export const queryResolvers = {
       tipo,
       variedad: origen || undefined,
       q: filtro?.texto?.trim() || undefined,
+      precioMax: filtro?.precioMax ?? undefined,
     });
 
     return productos
-      .filter(
-        (producto) =>
-          filtro?.precioMax == null || producto.precio <= filtro.precioMax,
-      )
       .slice(0, limite)
       .map(mapProductoGraphql);
   },
@@ -257,7 +267,11 @@ export const queryResolvers = {
   producto: async (_parent, { id }) => {
     const idNumerico = Number(id);
 
-    if (!/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(idNumerico)) {
+    if (
+      !/^[1-9]\d*$/.test(id) ||
+      !Number.isSafeInteger(idNumerico) ||
+      idNumerico > 2147483647
+    ) {
       throw new GraphQLError('El identificador del producto no es válido.', {
         extensions: { code: 'BAD_USER_INPUT' },
       });
@@ -423,6 +437,76 @@ export const queryResolvers = {
     return [...pedidos.values()];
   },
 
+    colaBarra: async (_parent, { limit }, contexto) => {
+    if (!contexto.sesion) {
+      throw new GraphQLError('Necesitás iniciar sesión.', {
+        extensions: { code: 'UNAUTHENTICATED' },
+      });
+    }
+
+    const rol = contexto.sesion.usuario.rol;
+    if (rol !== 'barista' && rol !== 'admin') {
+      throw new GraphQLError('No tenés permisos para consultar la cola.', {
+        extensions: { code: 'FORBIDDEN' },
+      });
+    }
+
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+      throw new GraphQLError('El límite no es válido.', {
+        extensions: { code: 'BAD_USER_INPUT' },
+      });
+    }
+
+    const { rows } = await pool.query<PedidoRow>(
+      `WITH pedidos_seleccionados AS (
+         SELECT p.*, m.numero AS mesa_numero
+         FROM pedidos p
+         LEFT JOIN mesas m ON m.id = p.mesa_id
+         WHERE p.estado IN ('abierto', 'preparando')
+         ORDER BY p.id DESC
+         LIMIT $1
+       )
+       SELECT
+         ps.id,
+         ps.mesa_id,
+         ps.mesa_numero,
+         ps.estado,
+         ps.total,
+         ps.creado_en,
+         pi.id AS item_id,
+         pi.producto_id,
+         pi.cantidad,
+         pi.precio_unitario,
+         pr.nombre AS producto_nombre,
+         pr.tipo AS producto_tipo,
+         pr.variedad AS producto_variedad,
+         pr.tamano AS producto_tamano,
+         pr.gramos AS producto_gramos,
+         pr.precio_base AS producto_precio_base,
+         pr.precio_por_gramo AS producto_precio_por_gramo
+       FROM pedidos_seleccionados ps
+       LEFT JOIN pedido_items pi ON pi.pedido_id = ps.id
+       LEFT JOIN productos pr ON pr.id = pi.producto_id
+       ORDER BY ps.id DESC, pi.id`,
+      [limit],
+    );
+
+    const pedidos = new Map<number, Pedido>();
+
+    for (const row of rows) {
+      let pedido = pedidos.get(row.id);
+
+      if (!pedido) {
+        pedido = mapPedidoRow(row);
+        pedidos.set(row.id, pedido);
+      }
+
+      agregarItemPedido(pedido, row);
+    }
+
+    return [...pedidos.values()];
+  },
+
   resenas: async (_parent, args) => {
     const comentarios = await listarComentarios();
 
@@ -435,8 +519,67 @@ export const queryResolvers = {
     }));
   },
 
-  reportePorOrigen: operacionPendiente,
-  usuarios: operacionPendiente,
+    reportePorOrigen: async (_parent, args, contexto) => {
+    const usuario = contexto.sesion?.usuario;
+
+    if (!usuario) {
+      throw new GraphQLError('Debés iniciar sesión para consultar los reportes', {
+        extensions: { code: 'UNAUTHENTICATED' },
+      });
+    }
+
+    if (usuario.rol !== 'admin') {
+      throw new GraphQLError('No tenés permisos para consultar los reportes', {
+        extensions: { code: 'FORBIDDEN' },
+      });
+    }
+
+    if (!fechaReporteSchema.safeParse(args.desde).success ||
+        !fechaReporteSchema.safeParse(args.hasta).success) {
+      throw new GraphQLError('Las fechas del reporte no son válidas.', {
+        extensions: { code: 'BAD_USER_INPUT' },
+      });
+    }
+
+    if (args.desde && args.hasta && args.desde > args.hasta) {
+      throw new GraphQLError(
+        'La fecha inicial no puede ser posterior a la fecha final.',
+        { extensions: { code: 'BAD_USER_INPUT' } },
+      );
+    }
+
+    return obtenerReportePorOrigen(
+      args.desde ?? null,
+      args.hasta ?? null,
+      args.limit ?? 20,
+    );
+  },
+
+
+  usuarios: async (_parent, args, contexto) => {
+  const usuario = contexto.sesion?.usuario;
+
+  if (!usuario) {
+    throw new GraphQLError('Debés iniciar sesión para consultar los usuarios', {
+      extensions: { code: 'UNAUTHENTICATED' },
+    });
+  }
+
+  if (usuario.rol !== 'admin') {
+    throw new GraphQLError('No tenés permisos para consultar los usuarios', {
+      extensions: { code: 'FORBIDDEN' },
+    });
+  }
+
+  const limite = args.limit ?? 20;
+const usuarios = await listarUsuarios(limite);
+
+  return usuarios.slice(0, limite).map((usuario) => ({
+    id: String(usuario.id),
+    usuario: usuario.username,
+    rol: usuario.rol.toUpperCase() as RolGraphql,
+  }));
+},
 
   yo: (_parent, _args, contexto) => {
     const usuario = contexto.sesion?.usuario;

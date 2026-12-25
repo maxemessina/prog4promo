@@ -1,4 +1,3 @@
-import { randomBytes } from 'node:crypto';
 import request from 'supertest';
 import {
   afterEach,
@@ -11,6 +10,12 @@ import {
 
 import app from '../src/app';
 import { sesiones } from '../src/middleware/sesion';
+import * as usuariosService from '../src/services/usuarios.service';
+
+vi.mock('../src/services/usuarios.service', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../src/services/usuarios.service')>(),
+  autenticar: vi.fn(),
+}));
 
 const { pedidos, pedido, pedidosMesaLoad } = vi.hoisted(() => ({
   pedidos: vi.fn(() => []),
@@ -43,32 +48,37 @@ vi.mock('../src/graphql/resolvers/query', async (importOriginal) => {
 });
 
 describe('Limites de listas GraphQL: casos de borde', () => {
-  let idSesion: string;
+  const agente = request.agent(app);
 
   beforeEach(() => {
-    idSesion = randomBytes(32).toString('hex');
-    const ahora = Date.now();
-
-    sesiones.set(idSesion, {
-      usuario: {
-        id: 1,
-        username: 'barista-test',
-        rol: 'barista',
-        nombre: null,
-      },
-      creadaEn: ahora,
-      expiraEn: ahora + 60_000,
-      csrfToken: randomBytes(32).toString('hex'),
-    });
-
+    sesiones.clear();
     pedidos.mockClear();
     pedido.mockClear();
     pedidosMesaLoad.mockClear();
   });
 
   afterEach(() => {
-    sesiones.delete(idSesion);
+    sesiones.clear();
   });
+
+  async function autenticarBarista(): Promise<void> {
+    vi.mocked(usuariosService.autenticar).mockResolvedValue({
+      id: 1,
+      username: 'barista_prueba',
+      password: 'hash-no-utilizado',
+      rol: 'barista',
+      nombre: 'Barista de prueba',
+      creado_en: new Date(),
+    });
+    const csrf = await agente.get('/api/csrf-token');
+    expect(csrf.status).toBe(200);
+    const login = await agente.post('/api/auth/login').send({
+      username: 'barista_prueba',
+      password: 'correcta',
+      _csrf: csrf.body.token,
+    });
+    expect(login.status).toBe(200);
+  }
 
   it.each([null, 0, -1])(
     'CA-2: rechaza el limite %s antes de resolver',
@@ -129,9 +139,9 @@ describe('Limites de listas GraphQL: casos de borde', () => {
   ])(
     'CA-2: Mesa.pedidos admite %s con limite efectivo %i',
     async (argumento, limite) => {
-      const response = await request(app)
+      await autenticarBarista();
+      const response = await agente
         .post('/graphql')
-        .set('Cookie', `sid=${idSesion}`)
         .send({
           query: `query {
             pedido(id: "1") {

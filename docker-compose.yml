@@ -17,7 +17,7 @@
 services:
   db:
     image: postgres:16-alpine
-    container_name: origen_db
+    container_name: origen_db_prog4promo
     restart: unless-stopped
     environment:
       POSTGRES_DB: origen
@@ -40,7 +40,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: origen_app
+    container_name: origen_app_prog4promo
     restart: unless-stopped
     depends_on:
       db:
@@ -67,10 +67,12 @@ services:
       - ./src:/app/src
       - ./tests:/app/tests
       - ./scripts:/app/scripts
+      - ./frontend:/app/frontend
       # El checklist de seguridad revisa también la configuración de Docker.
       - ./docker-compose.yml:/app/docker-compose.yml:ro
       - ./Dockerfile:/app/Dockerfile:ro
       - ./tsconfig.json:/app/tsconfig.json:ro
+      - ./codegen.yml:/app/codegen.yml:ro
       - ./uploads:/app/uploads
     networks:
       - red_origen
@@ -80,15 +82,10 @@ volumes:
 
 networks:
   red_origen:
-    name: red_origen
+    name: red_origen_prog4promo
     driver: bridge
-    # Subred explícita: los contenedores de esta app quedan en 10.89.0.0/24
-    # (puertos 10.89.0.x) y se comunican por nombre.
-    # Si en tu máquina esa subred ya está usada, cambiala por otra libre
-    # (por ejemplo 10.90.0.0/24) o borrá estas dos líneas para que Docker
-    # elija una automáticamente.
     ipam:
       driver: default
       config:
-        - subnet: 10.89.0.0/24
-          gateway: 10.89.0.1
+        - subnet: 10.90.0.0/24
+          gateway: 10.90.0.1

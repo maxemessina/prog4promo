@@ -2,7 +2,7 @@ import express from 'express';
 import fs from 'fs';
 import path from 'path';
 import { randomUUID } from 'crypto';
-import { spawn } from 'child_process';
+import { probarConexion } from '../services/conexion.service';
 
 import config from '../config';
 import * as catalogo from '../services/catalogo.service';
@@ -13,7 +13,6 @@ import type { Rol, Usuario } from '../tipos';
 
 const router = express.Router();
 const MAX_UPLOAD_BYTES = 700 * 1024;
-const SERVIDORES_PERMITIDOS = new Set(['127.0.0.1', 'localhost', 'proveedor.origen.com']);
 const ROLES_PERMITIDOS: readonly Rol[] = ['admin', 'barista', 'mozo', 'cliente'];
 const MIME_POR_EXTENSION: Record<string, string> = {
   '.jpg': 'image/jpeg',
@@ -97,17 +96,34 @@ router.put("/usuarios/:id", verificarCsrf, async (req, res, next) => {
 router.post("/productos", verificarCsrf, async (req, res, next) => {
   try {
     const producto = await catalogo.crear(req.body || {});
-    res.status(201).json(producto);
+    return res.status(201).json(producto);
   } catch (err) {
-    // El nombre del producto es único en la base.
     if ((err as { code?: string }).code === "23505") {
-      return res
-        .status(409)
-        .json({ error: "Ya existe un producto con ese nombre." });
+      return res.status(409).json({ error: "Ya existe un producto con ese nombre." });
     }
     next(err);
   }
 });
+
+router.post("/probar-conexion", verificarCsrf, async (req, res, next) => {
+  try {
+    const { host } = req.body || {};
+
+    if (typeof host !== 'string') {
+      return res.status(400).json({ error: 'Servidor no permitido.' });
+    }
+
+    const resultado = await probarConexion(host);
+    return res.json(resultado);
+  } catch (err) {
+    if (err instanceof Error && err.message === 'Servidor no permitido.') {
+      return res.status(400).json({ error: err.message });
+    }
+
+    next(err);
+  }
+});
+
 
 /** PUT /api/admin/productos/:id */
 router.put("/productos/:id", verificarCsrf, async (req, res, next) => {
@@ -159,51 +175,7 @@ router.post("/cambiar-contrasena", verificarCsrf, async (req, res, next) => {
 });
 
 /**
- * POST /api/admin/probar-conexion
- *
- * -----------------------------------------------------------------------------
- * Prueba de conexión con lista blanca y sin shell (OWASP A03:2021)
- * -----------------------------------------------------------------------------
- * Sólo se permiten destinos conocidos y ping recibe argumentos separados,
- * sin interpretar la entrada mediante un shell.
- * -----------------------------------------------------------------------------
- */
-router.post("/probar-conexion", verificarCsrf, (req, res) => {
-  const { host } = req.body || {};
-
-  if (typeof host !== 'string' || !SERVIDORES_PERMITIDOS.has(host)) {
-    return res.status(400).json({ error: 'Servidor no permitido.' });
-  }
-
-  const argumentos = ['-c', '3', host];
-  const proceso = spawn('ping', argumentos, { shell: false });
-  let salida = '';
-  let errorSalida = '';
-
-  proceso.stdout.on('data', (fragmento) => {
-    salida += fragmento.toString();
-  });
-  proceso.stderr.on('data', (fragmento) => {
-    errorSalida += fragmento.toString();
-  });
-  proceso.on('error', (error) => {
-    if (!res.headersSent) {
-      res.status(500).json({ error: error.message });
-    }
-  });
-  proceso.on('close', (codigo) => {
-    if (res.headersSent) return;
-    res.json({
-      comando: `ping ${argumentos.join(' ')}`,
-      salida,
-      error: errorSalida || (codigo === 0 ? null : `ping finalizó con código ${codigo}`),
-    });
-  });
-});
-
-/**
- * POST /api/admin/subir-archivo
- *
+ * POST /api/admin/imagenes
  * -----------------------------------------------------------------------------
  * Carga de imágenes con validación en servidor (OWASP A04:2021)
  * -----------------------------------------------------------------------------
@@ -212,7 +184,7 @@ router.post("/probar-conexion", verificarCsrf, (req, res) => {
  * -----------------------------------------------------------------------------
  */
 router.post(
-  "/subir-archivo",
+  "/imagenes",
   express.json({ limit: "8mb" }),
   verificarCsrf,
   (req, res, next) => {

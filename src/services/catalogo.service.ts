@@ -54,13 +54,6 @@ export async function listar(
     );
   }
 
-  if (precioMax !== undefined) {
-    valores.push(precioMax);
-    condiciones.push(
-      `(COALESCE(gramos, 0) * COALESCE(precio_por_gramo, 0) + COALESCE(precio_base, 0)) <= $${valores.length}`,
-    );
-  }
-
   const sql = `
     SELECT * FROM productos
     WHERE ${condiciones.join(' AND ')}
@@ -69,7 +62,9 @@ export async function listar(
 
   const { rows } = await db.query<Producto>(sql, valores);
 
-  return rows.map((p) => ({ ...p, precio: calcularPrecio(p) }));
+  return rows
+    .map((p) => ({ ...p, precio: calcularPrecio(p) }))
+    .filter((p) => precioMax === undefined || p.precio <= precioMax);
 }
 
 /** Obtiene un producto activo por id. */
