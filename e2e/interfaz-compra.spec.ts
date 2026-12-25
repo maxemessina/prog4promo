@@ -1,8 +1,14 @@
 import { expect, test, type Page } from '@playwright/test';
 import { autenticarAdmin, graphql, prepararDatos, reiniciarDatos } from './fixtures';
 
-async function iniciarSesion(page: Page, usuario: string, contrasena: string): Promise<void> {
-  await page.goto('/admin.html');
+async function iniciarSesion(
+  page: Page,
+  usuario: string,
+  contrasena: string,
+  ruta = '/admin.html',
+): Promise<void> {
+  const respuesta = await page.goto(ruta);
+  expect(respuesta?.status()).toBe(200);
   await page.locator('#login-usuario').fill(usuario);
   await page.locator('#login-password').fill(contrasena);
   await page.locator('#form-login button[type=submit]').click();
@@ -85,8 +91,7 @@ test('CA-2 y CA-3: el cliente compra y el barista avanza el pedido desde la inte
     expect(llamadasRest).toEqual([]);
 
     const paginaBarista = await barista.newPage();
-    await iniciarSesion(paginaBarista, 'barista', 'cafe123');
-    await paginaBarista.locator('#tab-cola-barra').click();
+    await iniciarSesion(paginaBarista, 'barista', 'cafe123', '/barra.html');
     const tarjeta = paginaBarista.locator(`[data-cola-pedido="${pedido.id}"]`);
     await expect(tarjeta).toHaveAttribute('data-estado', 'PENDIENTE');
     await tarjeta.locator('[data-cola-accion]').click();
@@ -141,6 +146,19 @@ test('CA-2: el menú React muestra el total y permite consultar el estado', asyn
   await page.getByRole('button', { name: 'Actualizar estado' }).click();
   await expect(page.getByText(/Estado consultado correctamente/)).toBeVisible();
   expect(llamadasRest).toEqual([]);
+});
+
+test('CA-3: la pantalla de barra no habilita la cola a un cliente', async ({ page }) => {
+  await iniciarSesion(page, 'cliente', 'cliente', '/barra.html');
+  await expect(page.locator('#tab-cola-barra')).toBeHidden();
+  await expect(page.locator('[data-panel="cola-barra"]')).not.toHaveClass(/is-active/);
+  const respuesta = await page.request.post('/graphql', {
+    data: { query: 'query Cola { colaBarra { id } }' },
+  });
+  const resultado = await respuesta.json() as {
+    errors?: Array<{ extensions?: { code?: string } }>;
+  };
+  expect(resultado.errors?.[0]?.extensions?.code).toBe('FORBIDDEN');
 });
 
 test('CA-4: un rechazo real conserva el carrito y los datos del cliente', async ({ page }) => {
