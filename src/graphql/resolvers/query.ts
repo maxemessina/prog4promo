@@ -1,4 +1,5 @@
 import { GraphQLError } from 'graphql';
+import { z } from 'zod';
 
 import { calcularPrecio, NOTAS_ORIGEN } from '../../catalogo';
 import { pool } from '../../db';
@@ -18,6 +19,15 @@ import type {
 import { EstadoPedido, TipoProducto } from '../generated/resolvers-types';
 import { listar as listarProductos, obtener as obtenerProducto } from '../../services/catalogo.service';
 
+const fechaReporteSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((fecha) => {
+  const [anio, mes, dia] = fecha.split('-').map(Number);
+  const fechaUtc = new Date(Date.UTC(anio, mes - 1, dia));
+  return (
+    fechaUtc.getUTCFullYear() === anio &&
+    fechaUtc.getUTCMonth() === mes - 1 &&
+    fechaUtc.getUTCDate() === dia
+  );
+}).nullish();
 
 interface PedidoRow {
   id: number;
@@ -524,21 +534,8 @@ export const queryResolvers = {
       });
     }
 
-    const fechaValida = (fecha: string | null | undefined): boolean => {
-      if (fecha == null) return true;
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return false;
-
-      const [anio, mes, dia] = fecha.split('-').map(Number);
-      const fechaUtc = new Date(Date.UTC(anio, mes - 1, dia));
-
-      return (
-        fechaUtc.getUTCFullYear() === anio &&
-        fechaUtc.getUTCMonth() === mes - 1 &&
-        fechaUtc.getUTCDate() === dia
-      );
-    };
-
-    if (!fechaValida(args.desde) || !fechaValida(args.hasta)) {
+    if (!fechaReporteSchema.safeParse(args.desde).success ||
+        !fechaReporteSchema.safeParse(args.hasta).success) {
       throw new GraphQLError('Las fechas del reporte no son válidas.', {
         extensions: { code: 'BAD_USER_INPUT' },
       });
