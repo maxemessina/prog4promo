@@ -14,7 +14,7 @@
     "test:graphql:infra": "vitest run tests/graphql-infra.test.ts",
     "test:graphql": "vitest run --maxWorkers=1 tests/graphql- tests/csrf-middleware.test.ts tests/catalogo-service.test.ts",
     "test:frontend": "vitest run --maxWorkers=1 tests/frontend",
-    "test:seguridad": "node --import tsx --test --test-concurrency=1 tests/seguridad.test.ts tests/seguridad-login.test.ts tests/seguridad-fuerza-bruta.test.ts",
+    "test:seguridad": "node --import tsx --test --test-concurrency=1 tests/seguridad.test.ts tests/seguridad-login.test.ts tests/seguridad-fuerza-bruta.test.ts && vitest run --maxWorkers=1 tests/seguridad-fuerza-bruta-unit.test.ts",
     "test:todo": "npm test && npm run test:seguridad && npm run test:e2e",
     "check:security": "node --import tsx scripts/check-security.ts",
     "test:e2e": "playwright test"

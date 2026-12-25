@@ -1,32 +1,37 @@
-
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 
-vi.mock('../src/services/usuarios.service', async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import('../src/services/usuarios.service')>();
+import app from '../src/app';
+import { sesiones } from '../src/middleware/sesion';
+import * as usuariosService from '../src/services/usuarios.service';
 
-  return {
-    ...actual,
-    autenticar: vi.fn(),
-  };
-});
+vi.mock('../src/services/usuarios.service', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../src/services/usuarios.service')>(),
+  autenticar: vi.fn(),
+}));
 
-const { pedidos, pedido, pedidosPorMesaLoad } = vi.hoisted(() => {
-  const pedidosPorMesaLoad = vi.fn().mockResolvedValue([]);
+const { pedidos, pedido, pedidosMesaLoad } = vi.hoisted(() => ({
+  pedidos: vi.fn(() => []),
+  pedido: vi.fn(() => ({
+    mesa: { id: '1', numero: 1 },
+  })),
+  pedidosMesaLoad: vi.fn(async () => []),
+}));
 
-  return {
-    pedidos: vi.fn(() => []),
-    pedido: vi.fn(() => ({
-      mesa: {
-        id: '1',
-        numero: 1,
-        pedidos: [],
-      },
-    })),
-    pedidosPorMesaLoad,
-  };
-});
+vi.mock('../src/graphql/loaders', () => ({
+  crearLoaders: () => ({
+    pedidosPorMesa: {
+      load: pedidosMesaLoad,
+    },
+  }),
+}));
 
 vi.mock('../src/graphql/resolvers/query', async (importOriginal) => {
   const original =
@@ -42,33 +47,14 @@ vi.mock('../src/graphql/resolvers/query', async (importOriginal) => {
   };
 });
 
-vi.mock('../src/graphql/loaders', () => ({
-  crearLoaders: () => ({
-    pedidosPorMesa: {
-      load: pedidosPorMesaLoad,
-    },
-  }),
-}));
-
-import app from '../src/app';
-import * as usuariosService from '../src/services/usuarios.service';
-import { sesiones } from '../src/middleware/sesion';
-
-const usuarioBarista = {
-  id: 1,
-  username: 'barista_prueba',
-  password: 'hash-no-utilizado',
-  rol: 'barista' as const,
-  nombre: 'Barista de prueba',
-  creado_en: new Date(),
-};
-
 describe('Limites de listas GraphQL: casos de borde', () => {
   const agente = request.agent(app);
 
   beforeEach(() => {
     sesiones.clear();
-    vi.clearAllMocks();
+    pedidos.mockClear();
+    pedido.mockClear();
+    pedidosMesaLoad.mockClear();
   });
 
   afterEach(() => {
@@ -76,21 +62,21 @@ describe('Limites de listas GraphQL: casos de borde', () => {
   });
 
   async function autenticarBarista(): Promise<void> {
-    vi.mocked(usuariosService.autenticar).mockResolvedValue(usuarioBarista);
-
-    const respuestaCsrf = await agente.get('/api/csrf-token');
-    expect(respuestaCsrf.status).toBe(200);
-
-    const token = respuestaCsrf.body.csrfToken ?? respuestaCsrf.body.token;
-
-    const login = await agente
-      .post('/api/auth/login')
-      .send({
-        username: 'barista_prueba',
-        password: 'correcta',
-        _csrf: token,
-      });
-
+    vi.mocked(usuariosService.autenticar).mockResolvedValue({
+      id: 1,
+      username: 'barista_prueba',
+      password: 'hash-no-utilizado',
+      rol: 'barista',
+      nombre: 'Barista de prueba',
+      creado_en: new Date(),
+    });
+    const csrf = await agente.get('/api/csrf-token');
+    expect(csrf.status).toBe(200);
+    const login = await agente.post('/api/auth/login').send({
+      username: 'barista_prueba',
+      password: 'correcta',
+      _csrf: csrf.body.token,
+    });
     expect(login.status).toBe(200);
   }
 
@@ -106,7 +92,9 @@ describe('Limites de listas GraphQL: casos de borde', () => {
       expect(response.body.errors).toEqual(
         expect.arrayContaining([
           expect.objectContaining({
-            extensions: expect.objectContaining({ code: 'BAD_USER_INPUT' }),
+            extensions: expect.objectContaining({
+              code: 'BAD_USER_INPUT',
+            }),
           }),
         ]),
       );
@@ -117,8 +105,16 @@ describe('Limites de listas GraphQL: casos de borde', () => {
   it('CA-2: rechaza un limite invalido dentro de un fragmento antes de resolver la raiz', async () => {
     const response = await request(app).post('/graphql').send({
       query: `
-        query Lista($limite: Int) { pedido(id: "1") { mesa { ...PedidosMesa } } }
-        fragment PedidosMesa on Mesa { pedidos(limit: $limite) { id } }
+        query Lista($limite: Int) {
+          pedido(id: "1") {
+            mesa {
+              ...PedidosMesa
+            }
+          }
+        }
+        fragment PedidosMesa on Mesa {
+          pedidos(limit: $limite) { id }
+        }
       `,
       variables: { limite: 101 },
     });
@@ -127,12 +123,14 @@ describe('Limites de listas GraphQL: casos de borde', () => {
     expect(response.body.errors).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          extensions: expect.objectContaining({ code: 'BAD_USER_INPUT' }),
+          extensions: expect.objectContaining({
+            code: 'BAD_USER_INPUT',
+          }),
         }),
       ]),
     );
     expect(pedido).not.toHaveBeenCalled();
-    expect(pedidosPorMesaLoad).not.toHaveBeenCalled();
+    expect(pedidosMesaLoad).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -142,16 +140,28 @@ describe('Limites de listas GraphQL: casos de borde', () => {
     'CA-2: Mesa.pedidos admite %s con limite efectivo %i',
     async (argumento, limite) => {
       await autenticarBarista();
+      const response = await agente
+        .post('/graphql')
+        .send({
+          query: `query {
+            pedido(id: "1") {
+              mesa {
+                pedidos${argumento} {
+                  id
+                }
+              }
+            }
+          }`,
+        });
 
-      const response = await agente.post('/graphql').send({
-        query: `query { pedido(id: "1") { mesa { pedidos${argumento} { id } } } }`,
-      });
-
-      expect(pedidosPorMesaLoad).toHaveBeenCalledWith({
-        mesaId: 1,
-        estado: null,
-        limit: limite,
-      });
+      expect(response.body.errors).toBeUndefined();
+      expect(pedidosMesaLoad).toHaveBeenCalledWith(
+        expect.objectContaining({
+          mesaId: 1,
+          estado: null,
+          limit: limite,
+        }),
+      );
     },
   );
-})
+});

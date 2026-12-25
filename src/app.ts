@@ -43,6 +43,9 @@ app.use(express.urlencoded({ extended: true }));
 app.use('/uploads', express.static(config.uploadsDir));
 
 // Sitio web estático
+app.get('/barra.html', (_req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'admin.html'));
+});
 app.use(express.static(path.join(__dirname, 'public')));
 
 // --- API --------------------------------------------------------------------

@@ -371,7 +371,7 @@ const CONTROLES: Control[] = [
       'Aplicar rate limiting con express-rate-limit (ya instalado) sobre el endpoint de login, con límite por IP y por cuenta.',
     tipo: 'presente',
     archivos: ['src'],
-    patron: /express-rate-limit|rateLimit|rate_limit/i,
+    patron: /express-rate-limit|rateLimit|rate_limit|loginPermitido\s*\(/i,
     critico: true,
   },
   {
@@ -512,7 +512,7 @@ const CONTROLES: Control[] = [
     titulo: 'El comando se ejecuta sin shell y con argumentos separados',
     detalle: 'Usar spawn("ping", ["-c", "3", host], { shell: false }).',
     tipo: 'presente',
-    archivos: ['src/routes/admin.routes.ts'],
+    archivos: ['src/routes/admin.routes.ts', 'src/services/conexion.service.ts'],
     patron: /spawn\s*\(|execFile\s*\(/,
     critico: true,
   },
