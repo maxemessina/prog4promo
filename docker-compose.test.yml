@@ -1,18 +1,18 @@
 services:
   db-test:
     image: postgres:16-alpine
-    container_name: prog4promo_db_test
     environment:
-      POSTGRES_DB: origen
+      POSTGRES_DB: origen_e2e
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     volumes:
       - prog4promo_datos_test:/var/lib/postgresql/data
       - ./docker/initdb:/docker-entrypoint-initdb.d:ro
+      - ./docker/e2e/04-permisos-e2e.sql:/docker-entrypoint-initdb.d/04-permisos-e2e.sql:ro
     networks:
       - red_origen_test
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d origen"]
+      test: ["CMD-SHELL", "pg_isready -U postgres -d origen_e2e"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -21,7 +21,6 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: prog4promo_app_test
     depends_on:
       db-test:
         condition: service_healthy
@@ -30,12 +29,13 @@ services:
       PORT: 3000
       DB_HOST: db-test
       DB_PORT: 5432
-      DB_NAME: origen
+      DB_NAME: origen_e2e
       DB_USER: origen_app
       DB_PASSWORD: origen_app_2024
       SESSION_SECRET: ${SESSION_SECRET}
       UPLOADS_DIR: /app/uploads
       E2E_BASE_URL: http://localhost:3000
+      E2E_ALLOW_RESET: "true"
     networks:
       - red_origen_test
     command: ["node", "--import", "tsx", "src/server.ts"]

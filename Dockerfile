@@ -16,19 +16,21 @@ RUN apk add --no-cache \
 
 ENV PLAYWRIGHT_BROWSERS_PATH=/app/ms-playwright
 ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
+ENV PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=/usr/bin/chromium-browser
 
 LABEL org.opencontainers.image.title="Cafetería Origen" \
       org.opencontainers.image.description="Sitio web + API para el práctico de Ciberseguridad"
 
 WORKDIR /app
 
-COPY package.json package-lock.json tsconfig.json codegen.yml playwright.config.ts ./
+COPY package.json package-lock.json tsconfig.json codegen.yml playwright.config.ts vite.config.ts vitest.config.ts ./
 RUN npm ci --engine-strict --no-audit --no-fund
 
 COPY src ./src
 COPY scripts ./scripts
 COPY tests ./tests
 COPY e2e ./e2e
+COPY frontend ./frontend
 COPY openspec ./openspec
 
 COPY docker-compose.yml Dockerfile ./

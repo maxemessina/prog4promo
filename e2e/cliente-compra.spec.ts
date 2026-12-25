@@ -1,5 +1,10 @@
 
 import { test, expect, type APIRequestContext } from '@playwright/test';
+import { reiniciarDatos } from './fixtures';
+
+test.beforeEach(async ({ playwright, baseURL }) => {
+  await reiniciarDatos(playwright, baseURL);
+});
 
 const graphql = async (
   request: APIRequestContext,

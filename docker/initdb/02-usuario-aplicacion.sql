@@ -20,7 +20,11 @@ BEGIN
 END
 $$;
 
-GRANT CONNECT ON DATABASE origen TO origen_app;
+DO $$
+BEGIN
+    EXECUTE format('GRANT CONNECT ON DATABASE %I TO origen_app', current_database());
+END
+$$;
 GRANT USAGE ON SCHEMA public TO origen_app;
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO origen_app;

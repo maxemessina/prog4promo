@@ -111,15 +111,34 @@ Hay **dos baterías**, y conviene entender la diferencia:
 | `npm run test:todo` | Las dos baterías y las pruebas GraphQL actuales | — | — |
 
 ```bash
-docker compose exec app npm test              # tests funcionales
-docker compose exec app npm run test:seguridad # batería de seguridad
-docker compose exec app npm run test:graphql   # pruebas GraphQL actuales
-docker compose exec app npm run test:todo      # todo junto
+docker compose -p origen-e2e -f docker-compose.test.yml exec app-test npm test
+docker compose -p origen-e2e -f docker-compose.test.yml exec app-test npm run test:seguridad
+docker compose -p origen-e2e -f docker-compose.test.yml exec app-test npm run test:graphql
+docker compose -p origen-e2e -f docker-compose.test.yml exec app-test npm run test:todo
 ```
 
 Las baterias funcional y de seguridad escriben en la base configurada. Ejecutar
 `npm test`, `npm run test:seguridad` y `npm run test:todo` solo con una base de
 prueba aislada y despues de verificar su destino.
+
+#### Pruebas E2E aisladas
+
+Las pruebas E2E borran y recrean los datos de `origen_e2e` antes de cada caso.
+No se deben ejecutar contra una base compartida. Con `POSTGRES_PASSWORD` y
+`SESSION_SECRET` definidos, elegir un nombre de proyecto Compose que no esté
+en uso y ejecutar:
+
+```bash
+docker compose -p origen-e2e -f docker-compose.test.yml up -d --build --wait
+docker compose -p origen-e2e -f docker-compose.test.yml exec app-test npm run test:e2e
+docker compose -p origen-e2e -f docker-compose.test.yml down
+```
+
+La configuración de prueba usa un volumen propio y habilita las operaciones
+de preparación únicamente con `NODE_ENV=test`, `DB_NAME=origen_e2e` y
+`E2E_ALLOW_RESET=true`. No habilitar esa combinación sobre datos reales. El
+usuario de la aplicación no es superusuario; los permisos adicionales sobre
+secuencias se aplican solamente al volumen de prueba recién creado.
 
 > **La batería funcional** describe el comportamiento del negocio. Debe quedar
 > **en verde antes de las correcciones y en verde después** (los helpers ya
