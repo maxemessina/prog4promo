@@ -1,6 +1,7 @@
 import * as db from '../db';
-import type { Usuario } from '../tipos';
+import type { Usuario, Rol } from '../tipos';
 import bcrypt from 'bcryptjs';
+
 
 /**
  * Servicio de usuarios.
@@ -50,9 +51,12 @@ export async function autenticar(username: string, password: string): Promise<Us
   return usuario;
 }
 
-/** Lista todos los usuarios (para el panel de administración). */
-export async function listar(): Promise<Usuario[]> {
-  const { rows } = await db.query<Usuario>('SELECT * FROM usuarios ORDER BY id');
+/** Lista usuarios, opcionalmente con un límite. */
+export async function listar(limite?: number): Promise<Usuario[]> {
+  const { rows } = limite === undefined
+    ? await db.query<Usuario>('SELECT * FROM usuarios ORDER BY id')
+    : await db.query<Usuario>('SELECT * FROM usuarios ORDER BY id LIMIT $1', [limite]);
+
   return rows;
 }
 
@@ -76,6 +80,19 @@ export async function actualizar(id: number | string, cambios: Partial<Usuario>)
     `UPDATE usuarios SET ${campos.join(', ')} WHERE id = $${i} RETURNING *`,
     valores
   );
+  return rows[0] || null;
+}
+
+/** Cambia únicamente el rol de un usuario. */
+export async function cambiarRol(
+  id: number,
+  rol: Rol,
+): Promise<Usuario | null> {
+  const { rows } = await db.query<Usuario>(
+    'UPDATE usuarios SET rol = $1 WHERE id = $2 RETURNING *',
+    [rol, id],
+  );
+
   return rows[0] || null;
 }
 

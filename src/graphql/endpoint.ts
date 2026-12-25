@@ -12,17 +12,56 @@ import { mutationResolvers } from './resolvers/mutation';
 import { queryResolvers } from './resolvers/query';
 import { mesaResolvers } from './resolvers/mesa';
 import { formatearError, limitarAlias, limitarProfundidad } from './seguridad';
+import {
+  resetearDatosE2E,
+  sembrarDatosE2E,
+} from '../e2e/fixtures';
+
 
 const typeDefs = readFileSync(path.join(__dirname, 'schema.graphql'), 'utf8');
 
+const typeDefsE2E = `
+  ${typeDefs}
+  extend type Mutation {
+    resetearE2E: Boolean!
+    sembrarE2E: Boolean!
+  }
+`;
+
+const schemaActivo = process.env.NODE_ENV === 'test' ? typeDefsE2E : typeDefs;
+
 const resolvers = {
   Query: queryResolvers,
-  Mutation: mutationResolvers,
+  Mutation: {
+    ...mutationResolvers,
+    ...(process.env.NODE_ENV === 'test'
+  ? {
+      resetearE2E: async (_parent: unknown, _args: unknown, contexto: ContextoGraphql) => {
+        if (contexto.sesion?.usuario.rol !== 'admin') {
+          throw new GraphQLError('No autorizado.', {
+            extensions: { code: 'FORBIDDEN' },
+          });
+        }
+        await resetearDatosE2E();
+        return true;
+      },
+      sembrarE2E: async (_parent: unknown, _args: unknown, contexto: ContextoGraphql) => {
+        if (contexto.sesion?.usuario.rol !== 'admin') {
+          throw new GraphQLError('No autorizado.', {
+            extensions: { code: 'FORBIDDEN' },
+          });
+        }
+        await sembrarDatosE2E();
+        return true;
+      },
+    }
+  : {}),
+  },
   Mesa: mesaResolvers,
 } satisfies Resolvers<ContextoGraphql>;
 
 const server = new ApolloServer<ContextoGraphql>({
-  typeDefs,
+  typeDefs: schemaActivo,
   allowBatchedHttpRequests: false,
   includeStacktraceInErrorResponses: false,
   formatError: formatearError,

@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="es-AR">
 <head>
@@ -61,6 +62,7 @@
       <nav class="tabs" id="tabs">
         <button class="tab is-active" data-vista="resumen">Resumen</button>
         <button class="tab" data-vista="pedidos">Pedidos</button>
+        <button class="tab" data-vista="cola-barra" id="tab-cola-barra">Cola de barra</button>
         <button class="tab" data-vista="productos">Productos</button>
         <button class="tab" data-vista="reportes">Reportes</button>
         <button class="tab" data-vista="usuarios">Usuarios</button>
@@ -81,6 +83,27 @@
         <div class="card">
           <h3>Pedidos de todas las mesas</h3>
           <div class="table-wrap"><table id="tabla-pedidos"></table></div>
+        </div>
+      </div>
+
+      <!-- ---------- COLA DE BARRA ---------- -->
+      <div class="tab-panel" data-panel="cola-barra">
+        <div class="card">
+          <div class="panel-head">
+            <h3>Cola de barra</h3>
+            <button class="btn btn-ghost" id="btn-refrescar-cola">
+              Actualizar
+            </button>
+          </div>
+          <p class="muted small">
+            Pedidos pendientes y en preparación.
+          </p>
+          <p
+            class="form-feedback"
+            id="cola-barra-feedback"
+            aria-live="polite"
+          ></p>
+          <div id="cola-barra-lista" class="cola-barra-lista"></div>
         </div>
       </div>
 
@@ -207,6 +230,8 @@
   </div>
 </main>
 
+<script src="/js/graphql.js"></script>
 <script src="/js/admin.js"></script>
 </body>
 </html>
+```

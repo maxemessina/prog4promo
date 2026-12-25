@@ -3,6 +3,10 @@ import { GraphQLError } from 'graphql';
 import { calcularPrecio, NOTAS_ORIGEN } from '../../catalogo';
 import { pool } from '../../db';
 import { listar as listarComentarios } from '../../services/comentarios.service';
+import { listar as listarUsuarios } from '../../services/usuarios.service';
+import {
+  reportePorOrigen as obtenerReportePorOrigen,
+} from '../../services/reportes.service';
 import type { Numerico, Variedad } from '../../tipos';
 import type { ContextoGraphql } from '../contexto';
 import type {
@@ -12,8 +16,8 @@ import type {
   Rol as RolGraphql,
 } from '../generated/resolvers-types';
 import { EstadoPedido, TipoProducto } from '../generated/resolvers-types';
-import { operacionPendiente } from './pendiente';
 import { listar as listarProductos, obtener as obtenerProducto } from '../../services/catalogo.service';
+
 
 interface PedidoRow {
   id: number;
@@ -101,9 +105,9 @@ function mapProductoGraphql(producto: Awaited<ReturnType<typeof listarProductos>
     variedad: producto.variedad === null
       ? null
       : {
-          nombre: producto.variedad,
-          descripcion: NOTAS_ORIGEN[producto.variedad as Variedad],
-        },
+        nombre: producto.variedad,
+        descripcion: NOTAS_ORIGEN[producto.variedad as Variedad],
+      },
     precio: producto.precio,
   };
 }
@@ -191,47 +195,81 @@ function agregarItemPedido(pedido: Pedido, row: PedidoRow): void {
   });
 }
 
+const tipoProductoGraphql = {
+  espresso: TipoProducto.Expreso,
+  filtrado: TipoProducto.Filtrado,
+  pasteleria: TipoProducto.Pasteleria,
+} as const;
+
 export const queryResolvers = {
- productos: async (_parent, { filtro, limit }) => {
-  let tipo: string | undefined;
+  productos: async (_parent, { filtro, limit }) => {
+    const limite = limit ?? 20;
 
-  switch (filtro?.tipo) {
-    case TipoProducto.Expreso:
-      tipo = 'espresso';
-      break;
-    case TipoProducto.Filtrado:
-      tipo = 'filtrado';
-      break;
-    case TipoProducto.Pasteleria:
-      tipo = 'pasteleria';
-      break;
-  }
+    if (!Number.isInteger(limite) || limite < 1 || limite > 100) {
+      throw new GraphQLError('El límite no es válido.', {
+        extensions: { code: 'BAD_USER_INPUT' },
+      });
+    }
 
-  const productos = await listarProductos({
-  tipo,
-  variedad: filtro?.origen ?? undefined,
-  q: filtro?.texto ?? undefined,
-  precioMax: filtro?.precioMax ?? undefined,
-});
+    const tipos = {
+      [TipoProducto.Expreso]: 'espresso',
+      [TipoProducto.Filtrado]: 'filtrado',
+      [TipoProducto.Pasteleria]: 'pasteleria',
+    } as const;
 
-  return productos
-    .slice(0, limit ?? 20)
-    .map(mapProductoGraphql);
-},
+    const tipo = filtro?.tipo == null ? undefined : tipos[filtro.tipo];
 
-producto: async (_parent, { id }) => {
-  const idNumerico = Number(id);
+    if (filtro?.tipo != null && !tipo) {
+      throw new GraphQLError('El tipo de producto no es válido.', {
+        extensions: { code: 'BAD_USER_INPUT' },
+      });
+    }
 
-  if (!Number.isSafeInteger(idNumerico) || idNumerico <= 0) {
-    throw new GraphQLError('ID de producto inválido.', {
-      extensions: { code: 'BAD_USER_INPUT' },
+    const origen = filtro?.origen?.trim();
+
+    if (origen && !['Brasil', 'Colombia', 'Etiopía'].includes(origen)) {
+      throw new GraphQLError('El origen no es válido.', {
+        extensions: { code: 'BAD_USER_INPUT' },
+      });
+    }
+
+    if (
+      filtro?.precioMax != null &&
+      (!Number.isInteger(filtro.precioMax) || filtro.precioMax < 0)
+    ) {
+      throw new GraphQLError('El precio máximo no es válido.', {
+        extensions: { code: 'BAD_USER_INPUT' },
+      });
+    }
+
+    const productos = await listarProductos({
+      tipo,
+      variedad: origen || undefined,
+      q: filtro?.texto?.trim() || undefined,
     });
-  }
 
-  const producto = await obtenerProducto(idNumerico);
+    return productos
+      .filter(
+        (producto) =>
+          filtro?.precioMax == null || producto.precio <= filtro.precioMax,
+      )
+      .slice(0, limite)
+      .map(mapProductoGraphql);
+  },
 
-  return producto ? mapProductoGraphql(producto) : null;
-},
+  producto: async (_parent, { id }) => {
+    const idNumerico = Number(id);
+
+    if (!/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(idNumerico)) {
+      throw new GraphQLError('El identificador del producto no es válido.', {
+        extensions: { code: 'BAD_USER_INPUT' },
+      });
+    }
+
+    const producto = await obtenerProducto(idNumerico);
+
+    return producto ? mapProductoGraphql(producto) : null;
+  },
 
   pedido: async (_parent, { id }) => {
     if (!/^\d+$/.test(id)) {
@@ -388,6 +426,76 @@ producto: async (_parent, { id }) => {
     return [...pedidos.values()];
   },
 
+    colaBarra: async (_parent, { limit }, contexto) => {
+    if (!contexto.sesion) {
+      throw new GraphQLError('Necesitás iniciar sesión.', {
+        extensions: { code: 'UNAUTHENTICATED' },
+      });
+    }
+
+    const rol = contexto.sesion.usuario.rol;
+    if (rol !== 'barista' && rol !== 'admin') {
+      throw new GraphQLError('No tenés permisos para consultar la cola.', {
+        extensions: { code: 'FORBIDDEN' },
+      });
+    }
+
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+      throw new GraphQLError('El límite no es válido.', {
+        extensions: { code: 'BAD_USER_INPUT' },
+      });
+    }
+
+    const { rows } = await pool.query<PedidoRow>(
+      `WITH pedidos_seleccionados AS (
+         SELECT p.*, m.numero AS mesa_numero
+         FROM pedidos p
+         LEFT JOIN mesas m ON m.id = p.mesa_id
+         WHERE p.estado IN ('abierto', 'preparando')
+         ORDER BY p.id DESC
+         LIMIT $1
+       )
+       SELECT
+         ps.id,
+         ps.mesa_id,
+         ps.mesa_numero,
+         ps.estado,
+         ps.total,
+         ps.creado_en,
+         pi.id AS item_id,
+         pi.producto_id,
+         pi.cantidad,
+         pi.precio_unitario,
+         pr.nombre AS producto_nombre,
+         pr.tipo AS producto_tipo,
+         pr.variedad AS producto_variedad,
+         pr.tamano AS producto_tamano,
+         pr.gramos AS producto_gramos,
+         pr.precio_base AS producto_precio_base,
+         pr.precio_por_gramo AS producto_precio_por_gramo
+       FROM pedidos_seleccionados ps
+       LEFT JOIN pedido_items pi ON pi.pedido_id = ps.id
+       LEFT JOIN productos pr ON pr.id = pi.producto_id
+       ORDER BY ps.id DESC, pi.id`,
+      [limit],
+    );
+
+    const pedidos = new Map<number, Pedido>();
+
+    for (const row of rows) {
+      let pedido = pedidos.get(row.id);
+
+      if (!pedido) {
+        pedido = mapPedidoRow(row);
+        pedidos.set(row.id, pedido);
+      }
+
+      agregarItemPedido(pedido, row);
+    }
+
+    return [...pedidos.values()];
+  },
+
   resenas: async (_parent, args) => {
     const comentarios = await listarComentarios();
 
@@ -400,8 +508,53 @@ producto: async (_parent, { id }) => {
     }));
   },
 
-  reportePorOrigen: operacionPendiente,
-  usuarios: operacionPendiente,
+  reportePorOrigen: async (_parent, args, contexto) => {
+  const usuario = contexto.sesion?.usuario;
+
+  if (!usuario) {
+    throw new GraphQLError('Debés iniciar sesión para consultar los reportes', {
+      extensions: { code: 'UNAUTHENTICATED' },
+    });
+  }
+
+  if (usuario.rol !== 'admin') {
+    throw new GraphQLError('No tenés permisos para consultar los reportes', {
+      extensions: { code: 'FORBIDDEN' },
+    });
+  }
+
+  return obtenerReportePorOrigen(
+    args.desde ?? null,
+    args.hasta ?? null,
+    args.limit ?? 20,
+  );
+},
+
+
+  usuarios: async (_parent, args, contexto) => {
+  const usuario = contexto.sesion?.usuario;
+
+  if (!usuario) {
+    throw new GraphQLError('Debés iniciar sesión para consultar los usuarios', {
+      extensions: { code: 'UNAUTHENTICATED' },
+    });
+  }
+
+  if (usuario.rol !== 'admin') {
+    throw new GraphQLError('No tenés permisos para consultar los usuarios', {
+      extensions: { code: 'FORBIDDEN' },
+    });
+  }
+
+  const limite = args.limit ?? 20;
+const usuarios = await listarUsuarios(limite);
+
+  return usuarios.slice(0, limite).map((usuario) => ({
+    id: String(usuario.id),
+    usuario: usuario.username,
+    rol: usuario.rol.toUpperCase() as RolGraphql,
+  }));
+},
 
   yo: (_parent, _args, contexto) => {
     const usuario = contexto.sesion?.usuario;

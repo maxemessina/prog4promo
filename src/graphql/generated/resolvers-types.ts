@@ -130,6 +130,7 @@ export type Producto = {
 
 export type Query = {
   __typename?: 'Query';
+  colaBarra: Array<Pedido>;
   pedido?: Maybe<Pedido>;
   pedidos: Array<Pedido>;
   producto?: Maybe<Producto>;
@@ -138,6 +139,11 @@ export type Query = {
   resenas: Array<Resena>;
   usuarios: Array<Usuario>;
   yo?: Maybe<Usuario>;
+};
+
+
+export type QueryColaBarraArgs = {
+  limit?: InputMaybe<Scalars['Int']['input']>;
 };
 
 
@@ -380,6 +386,7 @@ export type ProductoResolvers<ContextType = ContextoGraphql, ParentType extends 
 };
 
 export type QueryResolvers<ContextType = ContextoGraphql, ParentType extends ResolversParentTypes['Query'] = ResolversParentTypes['Query']> = {
+  colaBarra?: Resolver<Array<ResolversTypes['Pedido']>, ParentType, ContextType, RequireFields<QueryColaBarraArgs, 'limit'>>;
   pedido?: Resolver<Maybe<ResolversTypes['Pedido']>, ParentType, ContextType, RequireFields<QueryPedidoArgs, 'id'>>;
   pedidos?: Resolver<Array<ResolversTypes['Pedido']>, ParentType, ContextType, RequireFields<QueryPedidosArgs, 'limit'>>;
   producto?: Resolver<Maybe<ResolversTypes['Producto']>, ParentType, ContextType, RequireFields<QueryProductoArgs, 'id'>>;
