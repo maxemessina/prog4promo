@@ -1,4 +1,5 @@
 import { GraphQLError } from 'graphql';
+import { z } from 'zod';
 
 import { calcularPrecio, NOTAS_ORIGEN } from '../../catalogo';
 import { pool } from '../../db';
@@ -27,6 +28,9 @@ import {
   hostPermitido,
   probarConexion as ejecutarPruebaConexion,
 } from '../../services/conexion.service';
+
+const idUsuarioSchema = z.coerce.number().int().positive().max(2147483647);
+const hostConexionSchema = z.string().refine(hostPermitido);
 
 interface PedidoEstadoRow {
   id: number;
@@ -95,6 +99,9 @@ function transicionPermitida(actual: EstadoPedido, siguiente: EstadoPedido): boo
       return false;
   }
 }
+
+const textoResenaSchema = z.string().max(500).refine((texto) => texto.trim().length > 0);
+const puntajeResenaSchema = z.number().int().min(1).max(5);
 
 export const mutationResolvers = {
   login: async (_parent, args, contexto) => {
@@ -439,13 +446,13 @@ export const mutationResolvers = {
       });
     }
 
-    if (args.texto.trim().length === 0 || args.texto.length > 500) {
+    if (!textoResenaSchema.safeParse(args.texto).success) {
       throw new GraphQLError('El texto debe tener entre 1 y 500 caracteres', {
         extensions: { code: 'BAD_USER_INPUT' },
       });
     }
 
-    if (!Number.isInteger(args.puntaje) || args.puntaje < 1 || args.puntaje > 5) {
+    if (!puntajeResenaSchema.safeParse(args.puntaje).success) {
       throw new GraphQLError('El puntaje debe ser un entero entre 1 y 5', {
         extensions: { code: 'BAD_USER_INPUT' },
       });
@@ -481,13 +488,13 @@ export const mutationResolvers = {
     });
   }
 
-  const usuarioId = Number(args.usuarioId);
-
-  if (!Number.isInteger(usuarioId) || usuarioId <= 0) {
+  const idValidado = idUsuarioSchema.safeParse(args.usuarioId);
+  if (!idValidado.success) {
     throw new GraphQLError('El ID del usuario no es válido', {
       extensions: { code: 'BAD_USER_INPUT' },
     });
   }
+  const usuarioId = idValidado.data;
 
   if (usuario.id === usuarioId) {
     throw new GraphQLError('No podés cambiar tu propio rol', {
@@ -536,7 +543,7 @@ export const mutationResolvers = {
     });
   }
 
-  if (!hostPermitido(args.host)) {
+  if (!hostConexionSchema.safeParse(args.host).success) {
     throw new GraphQLError('El servidor indicado no está permitido', {
       extensions: { code: 'BAD_USER_INPUT' },
     });

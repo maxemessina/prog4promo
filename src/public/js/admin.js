@@ -115,36 +115,61 @@
   }
 
   /* ------------------------------------------------------------------ login */
+
   function iniciarSesion(evento) {
     evento.preventDefault();
+
     var caja = $('#login-feedback');
     caja.className = 'form-feedback';
 
-    postJSON('/auth/login', {
-      username: $('#login-usuario').value,
-      password: $('#login-password').value,
-    }).then(function (resp) {
-      if (!resp.ok) {
-        feedback(caja, 'No pudimos iniciar sesión: ' + (resp.data.error || 'error desconocido'), false);
-        return;
-      }
-      usuario = resp.data.usuario;
-      mostrarPanel();
-    });
+    window.consultar(
+      `mutation Login($usuario: String!, $contrasena: String!) {
+        login(usuario: $usuario, contrasena: $contrasena) {
+          id
+          usuario
+          rol
+        }
+      }`,
+      {
+        usuario: $('#login-usuario').value,
+        contrasena: $('#login-password').value,
+      },
+    )
+      .then(function (datos) {
+        usuario = datos.login;
+        mostrarPanel();
+      })
+      .catch(function (error) {
+        feedback(
+          caja,
+          'No pudimos iniciar sesión: ' + (error.message || 'error desconocido'),
+          false,
+        );
+      });
   }
 
-  function cerrarSesion() {
-    postJSON('/auth/logout', {}).then(function (resp) {
-      if (!resp.ok) {
-        alert('No se pudo cerrar sesión: ' + (resp.data.error || 'error'));
-        return;
-      }
-      detenerActualizacionColaBarra();
-      usuario = null;
-      $('#vista-login').hidden = false;
-      $('#vista-panel').hidden = true;
-      $('#admin-user').textContent = '';
-    });
+    function cerrarSesion() {
+    window.consultar(
+      `mutation Logout {
+        logout
+      }`,
+      {},
+    )
+      .then(function (datos) {
+        if (!datos.logout) {
+          alert('No se pudo cerrar sesión.');
+          return;
+        }
+
+        detenerActualizacionColaBarra();
+        usuario = null;
+        $('#vista-login').hidden = false;
+        $('#vista-panel').hidden = true;
+        $('#admin-user').textContent = '';
+      })
+      .catch(function (error) {
+        alert('No se pudo cerrar sesión: ' + (error.message || 'error'));
+      });
   }
 
   function mostrarPanel() {
@@ -153,11 +178,12 @@
     var adminUser = $('#admin-user');
     adminUser.replaceChildren(
       document.createTextNode('Sesión de '),
-      elemento('strong', usuario.nombre),
+      elemento('strong', usuario.usuario),
       document.createTextNode(' · rol: '),
       elemento('strong', usuario.rol)
     );
-    $('#panel-bienvenida').textContent = 'Hola, ' + usuario.nombre;
+
+    $('#panel-bienvenida').textContent = 'Hola, ' + usuario.usuario;
     configurarAccesoColaBarra();
     cargarTodo();
   }
@@ -198,6 +224,8 @@
   }
 
   /* --------------------------------------------------------------- pedidos */
+
+  /* --------------------------------------------------------------- pedidos */
   function tablaPedidos(tabla, filas, conAcciones) {
     if (!filas || filas.length === 0) {
       var cuerpoVacio = crearTabla(tabla, []);
@@ -208,56 +236,109 @@
     }
 
     var encabezados = [
-      { texto: '#' }, { texto: 'Mesa' }, { texto: 'Cliente' }, { texto: 'Estado' },
+      { texto: '#' }, { texto: 'Mesa' }, { texto: 'Estado' },
       { texto: 'Total', clase: 'num' }, { texto: 'Fecha' },
     ];
     if (conAcciones) encabezados.push({ texto: 'Acciones' });
+
     var cuerpo = crearTabla(tabla, encabezados);
+
     filas.forEach(function (p) {
       var fila = elemento('tr');
-      agregarCeldas(fila, [{ texto: p.id }, { texto: p.mesa }, { texto: p.cliente }]);
+      var estadoActual = p.estado.toLowerCase();
+
+      agregarCeldas(fila, [
+        { texto: p.id },
+        { texto: p.mesa ? p.mesa.numero : '—' },
+      ]);
+
       var estado = elemento('td');
-      estado.appendChild(elemento('span', p.estado, 'badge badge-' + p.estado));
+      estado.appendChild(
+        elemento('span', estadoActual.replace('_', ' '), 'badge badge-' + estadoActual),
+      );
       fila.appendChild(estado);
+
       agregarCeldas(fila, [
         { texto: money(p.total), clase: 'num' },
-        { texto: new Date(p.creado_en).toLocaleString('es-AR') },
+        { texto: new Date(p.creadoEn).toLocaleString('es-AR') },
       ]);
+
       if (conAcciones) {
         var acciones = elemento('td');
         var select = elemento('select', null, 'sel-estado');
         select.setAttribute('data-pedido', p.id);
-        ['abierto', 'preparando', 'listo', 'entregado'].forEach(function (e) {
-          var opcion = elemento('option', e);
-          opcion.value = e;
-          opcion.selected = e === p.estado;
+
+        [
+          { valor: 'PENDIENTE', texto: 'Pendiente' },
+          { valor: 'EN_PREPARACION', texto: 'En preparación' },
+          { valor: 'LISTO', texto: 'Listo' },
+          { valor: 'ENTREGADO', texto: 'Entregado' },
+          { valor: 'CANCELADO', texto: 'Cancelado' },
+        ].forEach(function (e) {
+          var opcion = elemento('option', e.texto);
+          opcion.value = e.valor;
+          opcion.selected = e.valor === p.estado;
           select.appendChild(opcion);
         });
+
         acciones.appendChild(select);
         fila.appendChild(acciones);
       }
+
       cuerpo.appendChild(fila);
     });
   }
 
   function cargarPedidos() {
-    api('/pedidos').then(function (resp) {
-      var pedidos = resp.data.pedidos || [];
-      tablaPedidos($('#tabla-pedidos'), pedidos, true);
-      tablaPedidos($('#tabla-ultimos'), pedidos.slice(0, 5), false);
-    });
+    window.consultar(
+      `query Pedidos {
+        pedidos {
+          id
+          mesa {
+            numero
+          }
+          estado
+          total
+          creadoEn
+        }
+      }`,
+      {},
+    )
+      .then(function (datos) {
+        var pedidos = datos.pedidos || [];
+        tablaPedidos($('#tabla-pedidos'), pedidos, true);
+        tablaPedidos($('#tabla-ultimos'), pedidos.slice(0, 5), false);
+      })
+      .catch(function (error) {
+        alert('No se pudieron cargar los pedidos: ' + (error.message || 'error'));
+      });
   }
 
   function cambiarEstado(evento) {
     var select = evento.target.closest('.sel-estado');
     if (!select) return;
+
     var id = select.getAttribute('data-pedido');
-    patchJSON('/pedidos/' + id + '/estado', { estado: select.value }).then(function (resp) {
-      if (!resp.ok) {
-        alert('No se pudo cambiar el estado: ' + (resp.data.error || 'error'));
-      }
-      cargarPedidos();
-    });
+
+    window.consultar(
+      `mutation CambiarEstadoPedido($id: ID!, $estado: EstadoPedido!) {
+        cambiarEstadoPedido(id: $id, estado: $estado) {
+          id
+          estado
+        }
+      }`,
+      {
+        id: id,
+        estado: select.value,
+      },
+    )
+      .then(function () {
+        cargarPedidos();
+      })
+      .catch(function (error) {
+        alert('No se pudo cambiar el estado: ' + (error.message || 'error'));
+        cargarPedidos();
+      });
   }
 
   /* ----------------------------------------------------------- cola de barra */
@@ -568,30 +649,60 @@
   }
 
   /* ------------------------------------------------------------- productos */
-  function cargarProductos() {
-    api('/productos').then(function (resp) {
-      var productos = resp.data.productos || [];
-      productosCache = {};
-      var cuerpo = crearTabla($('#tabla-productos'), [
-        { texto: '#' }, { texto: 'Nombre' }, { texto: 'Tipo' }, { texto: 'Origen' },
-        { texto: 'Precio', clase: 'num' }, { texto: 'Acciones' },
-      ]);
 
-      productos.forEach(function (p) {
-        productosCache[p.id] = p;
-        var fila = elemento('tr');
-        agregarCeldas(fila, [
-          { texto: p.id }, { texto: p.nombre }, { texto: p.tipo },
-          { texto: p.variedad || '—' }, { texto: money(p.precio), clase: 'num' },
+  function cargarProductos() {
+    window.consultar(
+      `query Productos {
+        productos {
+          id
+          tipo
+          nombre
+          tamanio
+          gramosCafe
+          variedad {
+            nombre
+          }
+          precio
+        }
+      }`,
+      {},
+    )
+      .then(function (datos) {
+        var productos = datos.productos || [];
+        productosCache = {};
+
+        var cuerpo = crearTabla($('#tabla-productos'), [
+          { texto: '#' },
+          { texto: 'Nombre' },
+          { texto: 'Tipo' },
+          { texto: 'Origen' },
+          { texto: 'Precio', clase: 'num' },
+          { texto: 'Acciones' },
         ]);
-        var acciones = elemento('td');
-        var boton = elemento('button', 'Borrar', 'link-danger');
-        boton.setAttribute('data-borrar', p.id);
-        acciones.appendChild(boton);
-        fila.appendChild(acciones);
-        cuerpo.appendChild(fila);
+
+        productos.forEach(function (p) {
+          productosCache[p.id] = p;
+
+          var fila = elemento('tr');
+          agregarCeldas(fila, [
+            { texto: p.id },
+            { texto: p.nombre },
+            { texto: p.tipo },
+            { texto: p.variedad ? p.variedad.nombre : '—' },
+            { texto: money(p.precio), clase: 'num' },
+          ]);
+
+          var acciones = elemento('td');
+          var boton = elemento('button', 'Borrar', 'link-danger');
+          boton.setAttribute('data-borrar', p.id);
+          acciones.appendChild(boton);
+          fila.appendChild(acciones);
+          cuerpo.appendChild(fila);
+        });
+      })
+      .catch(function (error) {
+        alert('No se pudieron cargar los productos: ' + (error.message || 'error'));
       });
-    });
   }
 
   function guardarProducto(evento) {
@@ -656,7 +767,7 @@
 
     lector.onload = function () {
       var base64 = String(lector.result).split(',')[1] || '';
-      postJSON('/admin/subir-archivo', {
+      postJSON('/admin/imagenes', {
         nombre: archivo.name,
         contenidoBase64: base64,
       }).then(function (resp) {
@@ -718,74 +829,138 @@
 
   /* -------------------------------------------------------------- usuarios */
   function cargarUsuarios() {
-    api('/admin/usuarios').then(function (resp) {
-      var usuarios = resp.data.usuarios || [];
-      var cuerpo = crearTabla($('#tabla-usuarios'), [
-        { texto: '#' }, { texto: 'Usuario' }, { texto: 'Nombre' },
-        { texto: 'Rol' }, { texto: 'Acciones' },
-      ]);
-      usuarios.forEach(function (u) {
-        var fila = elemento('tr');
-        agregarCeldas(fila, [{ texto: u.id }, { texto: u.username }, { texto: u.nombre }]);
-        var rol = elemento('td');
-        rol.appendChild(elemento('span', u.rol, 'badge' + (u.rol === 'admin' ? ' badge-admin' : '')));
-        fila.appendChild(rol);
-        var acciones = elemento('td');
-        var select = elemento('select', null, 'sel-rol');
-        select.setAttribute('data-usuario', u.id);
-        ['cliente', 'mozo', 'barista', 'admin'].forEach(function (r) {
-          var opcion = elemento('option', r);
-          opcion.value = r;
-          opcion.selected = r === u.rol;
-          select.appendChild(opcion);
+    window.consultar(
+      `query Usuarios {
+      usuarios {
+        id
+        usuario
+        rol
+      }
+    }`,
+      {},
+    )
+      .then(function (datos) {
+        var usuarios = datos.usuarios || [];
+        var cuerpo = crearTabla($('#tabla-usuarios'), [
+          { texto: '#' },
+          { texto: 'Usuario' },
+          { texto: 'Rol' },
+          { texto: 'Acciones' },
+        ]);
+
+        usuarios.forEach(function (u) {
+          var fila = elemento('tr');
+          var rolActual = u.rol.toLowerCase();
+
+          agregarCeldas(fila, [
+            { texto: u.id },
+            { texto: u.usuario },
+          ]);
+
+          var rol = elemento('td');
+          rol.appendChild(
+            elemento(
+              'span',
+              rolActual,
+              'badge' + (rolActual === 'admin' ? ' badge-admin' : ''),
+            ),
+          );
+          fila.appendChild(rol);
+
+          var acciones = elemento('td');
+          var select = elemento('select', null, 'sel-rol');
+          select.setAttribute('data-usuario', u.id);
+
+          ['cliente', 'mozo', 'barista', 'admin'].forEach(function (r) {
+            var opcion = elemento('option', r);
+            opcion.value = r;
+            opcion.selected = r === rolActual;
+            select.appendChild(opcion);
+          });
+
+          acciones.appendChild(select);
+          fila.appendChild(acciones);
+          cuerpo.appendChild(fila);
         });
-        acciones.appendChild(select);
-        fila.appendChild(acciones);
-        cuerpo.appendChild(fila);
+      })
+      .catch(function (error) {
+        alert('No se pudieron cargar los usuarios: ' + (error.message || 'error'));
       });
-    });
   }
 
   function cambiarRol(evento) {
     var select = evento.target.closest('.sel-rol');
     if (!select) return;
+
     var id = select.getAttribute('data-usuario');
 
-    putJSON('/admin/usuarios/' + id, { rol: select.value }).then(function (resp) {
-      if (!resp.ok) alert('No se pudo actualizar: ' + (resp.data.error || 'error'));
-      cargarUsuarios();
-    });
+    window.consultar(
+      `mutation CambiarRol($usuarioId: ID!, $rol: Rol!) {
+      cambiarRol(usuarioId: $usuarioId, rol: $rol) {
+        id
+        usuario
+        rol
+      }
+    }`,
+      {
+        usuarioId: id,
+        rol: select.value.toUpperCase(),
+      },
+    )
+      .then(function () {
+        cargarUsuarios();
+      })
+      .catch(function (error) {
+        alert('No se pudo actualizar el rol: ' + (error.message || 'error'));
+        cargarUsuarios();
+      });
   }
 
+  /* ----------------------------------------------------------- herramientas */
   function cambiarPassword(evento) {
     evento.preventDefault();
+
     var caja = $('#password-feedback');
-    postJSON('/admin/cambiar-contrasena', { nueva: $('#nueva-password').value }).then(function (resp) {
+
+    postJSON('/admin/cambiar-contrasena', {
+      nueva: $('#nueva-password').value,
+    }).then(function (resp) {
       if (!resp.ok) {
-        feedback(caja, 'No se pudo cambiar: ' + (resp.data.error || 'error desconocido'), false);
+        feedback(
+          caja,
+          'No se pudo cambiar: ' + (resp.data.error || 'error desconocido'),
+          false,
+        );
         return;
       }
+
       feedback(caja, 'Contraseña actualizada.', true);
       $('#nueva-password').value = '';
     });
   }
-
-  /* ----------------------------------------------------------- herramientas */
   function probarConexion(evento) {
     evento.preventDefault();
+
     var salida = $('#salida-conexion');
     salida.textContent = 'Probando…';
 
-    postJSON('/admin/probar-conexion', { host: $('#conexion-host').value }).then(function (resp) {
-      if (!resp.ok) {
-        salida.textContent = 'Error: ' + (resp.data.error || 'desconocido');
-        return;
-      }
-      salida.textContent =
-        '$ ' + resp.data.comando + '\n\n' +
-        (resp.data.salida || '') +
-        (resp.data.error ? '\n[stderr]\n' + resp.data.error : '');
-    });
+    window.consultar(
+      `mutation ProbarConexion($host: String!) {
+      probarConexion(host: $host)
+    }`,
+      {
+        host: $('#conexion-host').value,
+      },
+    )
+      .then(function (datos) {
+        salida.textContent = datos.probarConexion
+          ? 'Conexión exitosa.'
+          : 'No se pudo establecer la conexión.';
+      })
+      .catch(function (error) {
+        salida.textContent =
+          'Error: ' + (error.message || 'No se pudo probar la conexión.');
+      });
   }
 
   function verDiagnostico() {
@@ -837,12 +1012,25 @@
     $('#btn-diagnostico').addEventListener('click', verDiagnostico);
 
     // ¿Ya hay sesión?
-    api('/auth/yo').then(function (resp) {
-      if (resp.ok) {
-        usuario = resp.data.usuario;
-        mostrarPanel();
-      }
-    });
+    window.consultar(
+      `query Yo {
+        yo {
+          id
+          usuario
+          rol
+        }
+      }`,
+      {},
+    )
+      .then(function (datos) {
+        if (datos.yo) {
+          usuario = datos.yo;
+          mostrarPanel();
+        }
+      })
+      .catch(function () {
+        // Si no hay sesión, se mantiene visible el formulario de login.
+      });
   }
 
   if (document.readyState === 'loading') {

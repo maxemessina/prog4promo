@@ -1,4 +1,5 @@
 import { GraphQLError } from 'graphql';
+import { z } from 'zod';
 
 import { calcularPrecio, NOTAS_ORIGEN } from '../../catalogo';
 import { pool } from '../../db';
@@ -18,6 +19,15 @@ import type {
 import { EstadoPedido, TipoProducto } from '../generated/resolvers-types';
 import { listar as listarProductos, obtener as obtenerProducto } from '../../services/catalogo.service';
 
+const fechaReporteSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((fecha) => {
+  const [anio, mes, dia] = fecha.split('-').map(Number);
+  const fechaUtc = new Date(Date.UTC(anio, mes - 1, dia));
+  return (
+    fechaUtc.getUTCFullYear() === anio &&
+    fechaUtc.getUTCMonth() === mes - 1 &&
+    fechaUtc.getUTCDate() === dia
+  );
+}).nullish();
 
 interface PedidoRow {
   id: number;
@@ -246,13 +256,10 @@ export const queryResolvers = {
       tipo,
       variedad: origen || undefined,
       q: filtro?.texto?.trim() || undefined,
+      precioMax: filtro?.precioMax ?? undefined,
     });
 
     return productos
-      .filter(
-        (producto) =>
-          filtro?.precioMax == null || producto.precio <= filtro.precioMax,
-      )
       .slice(0, limite)
       .map(mapProductoGraphql);
   },
@@ -260,7 +267,11 @@ export const queryResolvers = {
   producto: async (_parent, { id }) => {
     const idNumerico = Number(id);
 
-    if (!/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(idNumerico)) {
+    if (
+      !/^[1-9]\d*$/.test(id) ||
+      !Number.isSafeInteger(idNumerico) ||
+      idNumerico > 2147483647
+    ) {
       throw new GraphQLError('El identificador del producto no es válido.', {
         extensions: { code: 'BAD_USER_INPUT' },
       });
@@ -508,27 +519,41 @@ export const queryResolvers = {
     }));
   },
 
-  reportePorOrigen: async (_parent, args, contexto) => {
-  const usuario = contexto.sesion?.usuario;
+    reportePorOrigen: async (_parent, args, contexto) => {
+    const usuario = contexto.sesion?.usuario;
 
-  if (!usuario) {
-    throw new GraphQLError('Debés iniciar sesión para consultar los reportes', {
-      extensions: { code: 'UNAUTHENTICATED' },
-    });
-  }
+    if (!usuario) {
+      throw new GraphQLError('Debés iniciar sesión para consultar los reportes', {
+        extensions: { code: 'UNAUTHENTICATED' },
+      });
+    }
 
-  if (usuario.rol !== 'admin') {
-    throw new GraphQLError('No tenés permisos para consultar los reportes', {
-      extensions: { code: 'FORBIDDEN' },
-    });
-  }
+    if (usuario.rol !== 'admin') {
+      throw new GraphQLError('No tenés permisos para consultar los reportes', {
+        extensions: { code: 'FORBIDDEN' },
+      });
+    }
 
-  return obtenerReportePorOrigen(
-    args.desde ?? null,
-    args.hasta ?? null,
-    args.limit ?? 20,
-  );
-},
+    if (!fechaReporteSchema.safeParse(args.desde).success ||
+        !fechaReporteSchema.safeParse(args.hasta).success) {
+      throw new GraphQLError('Las fechas del reporte no son válidas.', {
+        extensions: { code: 'BAD_USER_INPUT' },
+      });
+    }
+
+    if (args.desde && args.hasta && args.desde > args.hasta) {
+      throw new GraphQLError(
+        'La fecha inicial no puede ser posterior a la fecha final.',
+        { extensions: { code: 'BAD_USER_INPUT' } },
+      );
+    }
+
+    return obtenerReportePorOrigen(
+      args.desde ?? null,
+      args.hasta ?? null,
+      args.limit ?? 20,
+    );
+  },
 
 
   usuarios: async (_parent, args, contexto) => {

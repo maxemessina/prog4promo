@@ -175,8 +175,7 @@ router.post("/cambiar-contrasena", verificarCsrf, async (req, res, next) => {
 });
 
 /**
- * POST /api/admin/subir-archivo
- *
+ * POST /api/admin/imagenes
  * -----------------------------------------------------------------------------
  * Carga de imágenes con validación en servidor (OWASP A04:2021)
  * -----------------------------------------------------------------------------
@@ -185,7 +184,7 @@ router.post("/cambiar-contrasena", verificarCsrf, async (req, res, next) => {
  * -----------------------------------------------------------------------------
  */
 router.post(
-  "/subir-archivo",
+  "/imagenes",
   express.json({ limit: "8mb" }),
   verificarCsrf,
   (req, res, next) => {
