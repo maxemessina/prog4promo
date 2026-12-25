@@ -1,6 +1,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
+import config from '../src/config';
 
 vi.mock('../src/services/usuarios.service', async (importOriginal) => {
   const actual =
@@ -86,7 +87,7 @@ describe('Autenticación GraphQL', () => {
     expect(sesiones.size).toBe(1);
   });
 
-  it('rechaza credenciales incorrectas', async () => {
+   it('rechaza credenciales incorrectas', async () => {
     vi.mocked(usuariosService.autenticar).mockResolvedValue(null);
 
     const token = await obtenerTokenCsrf();
@@ -105,7 +106,47 @@ describe('Autenticación GraphQL', () => {
     expect(respuesta.body.errors).toBeDefined();
     expect(respuesta.body.errors[0].extensions.code).toBe('UNAUTHENTICATED');
     expect(sesiones.size).toBe(0);
-    });
+  });
+
+  it('devuelve el mismo error para usuario inexistente y contraseña incorrecta', async () => {
+    vi.mocked(usuariosService.autenticar).mockResolvedValue(null);
+
+    const token = await obtenerTokenCsrf();
+
+    const usuarioInexistente = await ejecutarMutacion(
+      `mutation {
+        login(usuario: "no_existe", contrasena: "cualquier_clave") {
+          id
+        }
+      }`,
+      token,
+    );
+
+    const tokenSegundoIntento = await obtenerTokenCsrf();
+
+    const contrasenaIncorrecta = await ejecutarMutacion(
+      `mutation {
+        login(usuario: "usuario_prueba", contrasena: "incorrecta") {
+          id
+        }
+      }`,
+      tokenSegundoIntento,
+    );
+
+    expect(usuarioInexistente.body.errors[0].message).toBe(
+      contrasenaIncorrecta.body.errors[0].message,
+    );
+
+    expect(usuarioInexistente.body.errors[0].extensions.code).toBe(
+      'UNAUTHENTICATED',
+    );
+
+    expect(contrasenaIncorrecta.body.errors[0].extensions.code).toBe(
+      'UNAUTHENTICATED',
+    );
+
+    expect(sesiones.size).toBe(0);
+  });
 
   it('conserva la sesión del login HTTP al consultar GraphQL', async () => {
   vi.mocked(usuariosService.autenticar).mockResolvedValue(usuarioValido);
@@ -216,5 +257,35 @@ describe('Autenticación GraphQL', () => {
 
     expect(yo.body.errors).toBeUndefined();
     expect(yo.body.data.yo).toBeNull();
+  });
+
+    it('establece la cookie de sesión con atributos seguros en producción', async () => {
+    const nodeEnvOriginal = config.nodeEnv;
+    config.nodeEnv = 'production';
+
+    try {
+      vi.mocked(usuariosService.autenticar).mockResolvedValue(usuarioValido);
+
+      const token = await obtenerTokenCsrf();
+
+      const respuesta = await ejecutarMutacion(
+        `mutation {
+          login(usuario: "usuario_prueba", contrasena: "correcta") {
+            id
+          }
+        }`,
+        token,
+      );
+
+      const cookies = respuesta.headers['set-cookie'] as unknown as string[];
+const cookie = cookies.find((valor) => valor.startsWith('sid='));
+
+      expect(cookie).toBeDefined();
+      expect(cookie).toMatch(/HttpOnly/i);
+      expect(cookie).toMatch(/SameSite=Lax/i);
+      expect(cookie).toMatch(/Secure/i);
+    } finally {
+      config.nodeEnv = nodeEnvOriginal;
+    }
   });
 });

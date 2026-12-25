@@ -7,6 +7,7 @@ export interface FiltrosCatalogo {
   tipo?: string;
   variedad?: string;
   q?: string;
+  precioMax?: number;
 }
 
 /** Datos que manda el panel de administración al crear o editar. */
@@ -34,7 +35,7 @@ type Id = number | string;
 /** Lista productos aplicando los filtros del menú. */
 /** Lista productos aplicando los filtros del menú. */
 export async function listar(filtros: FiltrosCatalogo = {}): Promise<ProductoConPrecio[]> {
-  const { tipo, variedad, q } = filtros;
+  const { tipo, variedad, q, precioMax } = filtros;
 
   const condiciones = ['activo = true'];
   const valores: unknown[] = [];
@@ -55,6 +56,7 @@ export async function listar(filtros: FiltrosCatalogo = {}): Promise<ProductoCon
       `(nombre ILIKE $${valores.length} OR descripcion ILIKE $${valores.length})`
     );
   }
+  
 
   const sql = `
     SELECT * FROM productos
@@ -64,7 +66,9 @@ export async function listar(filtros: FiltrosCatalogo = {}): Promise<ProductoCon
 
   const { rows } = await db.query<Producto>(sql, valores);
 
-  return rows.map((p) => ({ ...p, precio: calcularPrecio(p) }));
+  return rows
+    .map((p) => ({ ...p, precio: calcularPrecio(p) }))
+    .filter((p) => precioMax === undefined || p.precio <= precioMax);
 }
 /** Obtiene un producto por id. */
 export async function obtener(id: Id): Promise<ProductoConPrecio | null> {
