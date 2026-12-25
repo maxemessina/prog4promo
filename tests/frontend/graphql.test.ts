@@ -11,6 +11,7 @@ import {
     crearPedido,
     obtenerPedido,
     iniciarSesion,
+    cerrarSesion,
 } from '../../frontend/src/api/api';
 
 const graphqlApi = graphql.link('/graphql');
@@ -48,6 +49,57 @@ describe('Integración del cliente GraphQL con MSW', () => {
 
     afterAll(() => {
         server.close();
+    });
+
+    it('CA-1: renueva CSRF al iniciar y cerrar sesión antes de la siguiente mutación', async () => {
+        let tokenActual = 'token-anonimo';
+        const tokensEnviados: Array<string | null> = [];
+
+        server.use(
+            http.get('/api/csrf-token', () => HttpResponse.json({ token: tokenActual })),
+            graphqlApi.mutation('LoginMenuTP3', ({ request }) => {
+                const token = request.headers.get('X-CSRF-Token');
+                tokensEnviados.push(token);
+                if (token !== tokenActual) return HttpResponse.json({}, { status: 403 });
+                tokenActual = 'token-sesion';
+                return HttpResponse.json({
+                    data: { login: { id: '1', usuario: 'cliente', rol: 'CLIENTE' } },
+                });
+            }),
+            graphqlApi.mutation('CrearPedidoMenuTP3', ({ request }) => {
+                const token = request.headers.get('X-CSRF-Token');
+                tokensEnviados.push(token);
+                if (token !== tokenActual) return HttpResponse.json({}, { status: 403 });
+                return HttpResponse.json({
+                    data: {
+                        crearPedido: {
+                            id: '1',
+                            mesa: null,
+                            estado: 'PENDIENTE',
+                            items: [{ producto: { id: '1' }, cantidad: 1, subtotal: 100 }],
+                            total: 100,
+                        },
+                    },
+                });
+            }),
+            graphqlApi.mutation('LogoutMenuTP3', ({ request }) => {
+                const token = request.headers.get('X-CSRF-Token');
+                tokensEnviados.push(token);
+                if (token !== tokenActual) return HttpResponse.json({}, { status: 403 });
+                tokenActual = 'token-anonimo-nuevo';
+                return HttpResponse.json({ data: { logout: true } });
+            }),
+        );
+
+        cargarClienteGraphQL();
+        await iniciarSesion('cliente', 'clave');
+        await crearPedido(undefined, [{ productoId: 1, cantidad: 1 }]);
+        await cerrarSesion();
+        await iniciarSesion('cliente', 'clave');
+
+        expect(tokensEnviados).toEqual([
+            'token-anonimo', 'token-sesion', 'token-sesion', 'token-anonimo-nuevo',
+        ]);
     });
 
     it('CA-2: consulta productos mediante graphql.query de MSW', async () => {
