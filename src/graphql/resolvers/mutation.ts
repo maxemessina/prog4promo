@@ -1,7 +1,6 @@
 import { GraphQLError } from 'graphql';
 import { z } from 'zod';
 
-import { calcularPrecio, NOTAS_ORIGEN } from '../../catalogo';
 import { crearSesion, destruirSesion } from '../../middleware/sesion';
 import { crear as crearComentario } from '../../services/comentarios.service';
 import {
@@ -14,18 +13,21 @@ import {
   EstadoPedidoInconsistenteError,
   PedidoNoEncontradoError,
   TransicionPedidoInvalidaError,
-  type EstadoPedidoPersistido,
 } from '../../services/pedidos.service';
-import type { Variedad as VariedadInterna } from '../../tipos';
 import type { ContextoGraphql } from '../contexto';
 import type {
   MutationResolvers,
   Pedido,
   Producto,
   Rol as RolGraphql,
-  Variedad,
 } from '../generated/resolvers-types';
-import { EstadoPedido, TipoProducto } from '../generated/resolvers-types';
+import { EstadoPedido } from '../generated/resolvers-types';
+import {
+  mapearEstadoAPersistencia,
+  mapearPedidos,
+  mapearTipoProducto,
+  mapearVariedad,
+} from '../mapeadores/pedidos';
 import {
   autenticar,
   cambiarRol as actualizarRol,
@@ -37,21 +39,6 @@ import {
 
 const idUsuarioSchema = z.coerce.number().int().positive().max(2147483647);
 const hostConexionSchema = z.string().refine(hostPermitido);
-
-function estadoPersistido(estado: EstadoPedido): EstadoPedidoPersistido {
-  switch (estado) {
-    case EstadoPedido.Pendiente:
-      return 'abierto';
-    case EstadoPedido.EnPreparacion:
-      return 'preparando';
-    case EstadoPedido.Listo:
-      return 'listo';
-    case EstadoPedido.Entregado:
-      return 'entregado';
-    case EstadoPedido.Cancelado:
-      return 'cancelado';
-  }
-}
 
 const textoResenaSchema = z.string().max(500).refine((texto) => texto.trim().length > 0);
 const puntajeResenaSchema = z.number().int().min(1).max(5);
@@ -123,43 +110,14 @@ export const mutationResolvers = {
 
       const items = resultado.items.map((item): Pedido['items'][number] => ({
         cantidad: item.cantidad,
-        subtotal: item.precio_unitario * item.cantidad,
+        subtotal: item.subtotal,
         producto: {
           id: String(item.producto.id),
-          tipo: (() => {
-            switch (item.producto.tipo) {
-              case 'espresso':
-                return TipoProducto.Expreso;
-              case 'filtrado':
-                return TipoProducto.Filtrado;
-              case 'pasteleria':
-                return TipoProducto.Pasteleria;
-              default:
-                throw new GraphQLError('Datos internos inconsistentes.', {
-                  extensions: { code: 'INTERNAL_SERVER_ERROR' },
-                });
-            }
-          })(),
+          tipo: mapearTipoProducto(item.producto.tipo),
           nombre: item.producto.nombre,
           tamanio: item.producto.tamano,
           gramosCafe: item.producto.gramos,
-          variedad: item.producto.variedad === null
-            ? null
-            : (() => {
-                switch (item.producto.variedad) {
-                  case 'Brasil':
-                  case 'Colombia':
-                  case 'Etiopía':
-                    return {
-                      nombre: item.producto.variedad,
-                      descripcion: NOTAS_ORIGEN[item.producto.variedad],
-                    } satisfies Variedad;
-                  default:
-                    throw new GraphQLError('Datos internos inconsistentes.', {
-                      extensions: { code: 'INTERNAL_SERVER_ERROR' },
-                    });
-                }
-              })(),
+          variedad: mapearVariedad(item.producto.variedad),
           precio: item.producto.precio,
         } satisfies Producto,
       }));
@@ -222,88 +180,11 @@ export const mutationResolvers = {
     }
 
     try {
-      return await cambiarEstadoConRelaciones(pedidoId, estadoPersistido(estado), (rows) => {
-        const pedidoRow = rows[0];
-        const items: Pedido['items'] = [];
-        for (const row of rows) {
-          if (row.item_id === null || row.producto_id === null) continue;
-
-          let tipoProducto: TipoProducto;
-          switch (row.producto_tipo) {
-            case 'espresso':
-              tipoProducto = TipoProducto.Expreso;
-              break;
-            case 'filtrado':
-              tipoProducto = TipoProducto.Filtrado;
-              break;
-            case 'pasteleria':
-              tipoProducto = TipoProducto.Pasteleria;
-              break;
-            default:
-              throw new GraphQLError('Datos internos inconsistentes.', {
-                extensions: { code: 'INTERNAL_SERVER_ERROR' },
-              });
-          }
-
-          let variedad: Producto['variedad'];
-          if (row.producto_variedad === null) {
-            variedad = null;
-          } else {
-            switch (row.producto_variedad) {
-              case 'Brasil':
-              case 'Colombia':
-              case 'Etiopía':
-                variedad = {
-                  nombre: row.producto_variedad,
-                  descripcion: NOTAS_ORIGEN[row.producto_variedad as VariedadInterna],
-                };
-                break;
-              default:
-                throw new GraphQLError('Datos internos inconsistentes.', {
-                  extensions: { code: 'INTERNAL_SERVER_ERROR' },
-                });
-            }
-          }
-
-          const cantidad = row.cantidad ?? 0;
-          const precioUnitario = Number(row.precio_unitario);
-
-          items.push({
-            cantidad,
-            subtotal: precioUnitario * cantidad,
-            producto: {
-              id: String(row.producto_id),
-              tipo: tipoProducto,
-              nombre: row.producto_nombre ?? '',
-              tamanio: row.producto_tamano,
-              gramosCafe: row.producto_gramos,
-              variedad,
-              precio: calcularPrecio({
-                gramos: row.producto_gramos,
-                precio_por_gramo: row.producto_precio_por_gramo ?? 0,
-                precio_base: row.producto_precio_base ?? 0,
-              }),
-            } satisfies Producto,
-          });
-        }
-
-        return {
-          id: String(pedidoRow.id),
-          mesa: pedidoRow.mesa_id !== null && pedidoRow.mesa_numero !== null
-            ? {
-                id: String(pedidoRow.mesa_id),
-                numero: pedidoRow.mesa_numero,
-                pedidos: [],
-              }
-            : null,
-          estado,
-          items,
-          total: Number(pedidoRow.total),
-          creadoEn: pedidoRow.creado_en instanceof Date
-            ? pedidoRow.creado_en.toISOString()
-            : String(pedidoRow.creado_en),
-        } satisfies Pedido;
-      });
+      return await cambiarEstadoConRelaciones(
+        pedidoId,
+        mapearEstadoAPersistencia(estado),
+        (rows) => mapearPedidos(rows)[0],
+      );
     } catch (error) {
       if (error instanceof PedidoNoEncontradoError) {
         throw new GraphQLError(error.message, { extensions: { code: 'NOT_FOUND' } });

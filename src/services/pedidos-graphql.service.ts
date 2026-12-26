@@ -1,5 +1,6 @@
 import { pool } from '../db';
 import { calcularPrecio } from '../catalogo';
+import { calcularSubtotal } from './pedidos.service';
 import type {
   Numerico,
   Producto,
@@ -55,6 +56,7 @@ export interface ItemPedidoResultadoGraphql {
   producto_id: number;
   cantidad: number;
   precio_unitario: number;
+  subtotal: number;
   producto: ProductoConPrecio;
 }
 
@@ -264,6 +266,7 @@ export async function crearPedidoGraphql(
         producto_id: item.producto_id,
         cantidad: item.cantidad,
         precio_unitario: Number(item.precio_unitario),
+        subtotal: calcularSubtotal(item.cantidad, item.precio_unitario),
         producto,
       };
     });

@@ -35,7 +35,7 @@ describe('Menú React: sesión y pedido con el servidor GraphQL', () => {
       id: 1, mesa_id: null, mesa_numero: null, mesa: null,
       cliente: 'cliente_prueba', estado: 'abierto', total: 100,
       creado_en: new Date(), items: [{
-        id: 1, pedido_id: 1, producto_id: 1, cantidad: 1, precio_unitario: 100,
+        id: 1, pedido_id: 1, producto_id: 1, cantidad: 1, precio_unitario: 100, subtotal: 100,
         producto: {
           id: 1, nombre: 'Muffin', tipo: 'pasteleria', variedad: null,
           tamano: null, gramos: null, precio_base: 100, precio_por_gramo: 0,

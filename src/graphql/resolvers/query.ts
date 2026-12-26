@@ -1,14 +1,13 @@
 import { GraphQLError } from 'graphql';
 import { z } from 'zod';
 
-import { calcularPrecio, NOTAS_ORIGEN } from '../../catalogo';
+import { NOTAS_ORIGEN } from '../../catalogo';
 import { listar as listarComentarios } from '../../services/comentarios.service';
 import { listar as listarUsuarios } from '../../services/usuarios.service';
 import {
   listarFilasCola,
   listarFilasConRelaciones,
   obtenerFilasConRelaciones,
-  type PedidoConRelacionesRow,
 } from '../../services/pedidos.service';
 import {
   reportePorOrigen as obtenerReportePorOrigen,
@@ -16,13 +15,13 @@ import {
 import type { Variedad } from '../../tipos';
 import type { ContextoGraphql } from '../contexto';
 import type {
-  Pedido,
   Producto,
   QueryResolvers,
   Rol as RolGraphql,
 } from '../generated/resolvers-types';
-import { EstadoPedido, TipoProducto } from '../generated/resolvers-types';
+import { TipoProducto } from '../generated/resolvers-types';
 import { listar as listarProductos, obtener as obtenerProducto } from '../../services/catalogo.service';
+import { mapearEstadoFiltro, mapearPedidos } from '../mapeadores/pedidos';
 
 const fechaReporteSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((fecha) => {
   const [anio, mes, dia] = fecha.split('-').map(Number);
@@ -34,44 +33,6 @@ const fechaReporteSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((fecha
   );
 }).nullish();
 
-function mapEstadoPersistido(estado: string): EstadoPedido {
-  switch (estado) {
-    case 'abierto':
-      return EstadoPedido.Pendiente;
-    case 'preparando':
-      return EstadoPedido.EnPreparacion;
-    case 'listo':
-      return EstadoPedido.Listo;
-    case 'entregado':
-      return EstadoPedido.Entregado;
-    case 'cancelado':
-      return EstadoPedido.Cancelado;
-    default:
-      throw new GraphQLError('Datos internos inconsistentes.', {
-        extensions: { code: 'INTERNAL_SERVER_ERROR' },
-      });
-  }
-}
-
-function mapEstadoFiltro(
-  estado: EstadoPedido | null | undefined,
-): string | null {
-  switch (estado) {
-    case undefined:
-    case null:
-      return null;
-    case EstadoPedido.Pendiente:
-      return 'abierto';
-    case EstadoPedido.EnPreparacion:
-      return 'preparando';
-    case EstadoPedido.Listo:
-      return 'listo';
-    case EstadoPedido.Entregado:
-      return 'entregado';
-    case EstadoPedido.Cancelado:
-      return 'cancelado';
-  }
-}
 function mapProductoGraphql(producto: Awaited<ReturnType<typeof listarProductos>>[number]): Producto {
   let tipo: TipoProducto;
 
@@ -106,90 +67,6 @@ function mapProductoGraphql(producto: Awaited<ReturnType<typeof listarProductos>
     precio: producto.precio,
   };
 }
-function mapPedidoRow(row: PedidoConRelacionesRow): Pedido {
-  let mesa = null;
-  if (row.mesa_id !== null && row.mesa_numero !== null) {
-    mesa = {
-      id: String(row.mesa_id),
-      numero: row.mesa_numero,
-      pedidos: [],
-    };
-  }
-
-  return {
-    id: String(row.id),
-    mesa,
-    estado: mapEstadoPersistido(row.estado),
-    items: [],
-    total: Number(row.total),
-    creadoEn: row.creado_en instanceof Date
-      ? row.creado_en.toISOString()
-      : String(row.creado_en),
-  };
-}
-
-function agregarItemPedido(pedido: Pedido, row: PedidoConRelacionesRow): void {
-  if (row.item_id === null || row.producto_id === null) return;
-
-  let tipoProducto: TipoProducto;
-  switch (row.producto_tipo) {
-    case 'espresso':
-      tipoProducto = TipoProducto.Expreso;
-      break;
-    case 'filtrado':
-      tipoProducto = TipoProducto.Filtrado;
-      break;
-    case 'pasteleria':
-      tipoProducto = TipoProducto.Pasteleria;
-      break;
-    default:
-      throw new GraphQLError('Datos internos inconsistentes.', {
-        extensions: { code: 'INTERNAL_SERVER_ERROR' },
-      });
-  }
-
-  let variedad: Producto['variedad'];
-  if (row.producto_variedad === null) {
-    variedad = null;
-  } else {
-    switch (row.producto_variedad) {
-      case 'Brasil':
-      case 'Colombia':
-      case 'Etiopía':
-        variedad = {
-          nombre: row.producto_variedad,
-          descripcion: NOTAS_ORIGEN[row.producto_variedad as Variedad],
-        };
-        break;
-      default:
-        throw new GraphQLError('Datos internos inconsistentes.', {
-          extensions: { code: 'INTERNAL_SERVER_ERROR' },
-        });
-    }
-  }
-
-  const cantidad = row.cantidad ?? 0;
-  const precioUnitario = Number(row.precio_unitario);
-
-  pedido.items.push({
-    cantidad,
-    subtotal: precioUnitario * cantidad,
-    producto: {
-      id: String(row.producto_id),
-      tipo: tipoProducto,
-      nombre: row.producto_nombre ?? '',
-      tamanio: row.producto_tamano,
-      gramosCafe: row.producto_gramos,
-      variedad,
-      precio: calcularPrecio({
-        gramos: row.producto_gramos,
-        precio_por_gramo: row.producto_precio_por_gramo ?? 0,
-        precio_base: row.producto_precio_base ?? 0,
-      }),
-    } satisfies Producto,
-  });
-}
-
 const tipoProductoGraphql = {
   espresso: TipoProducto.Expreso,
   filtrado: TipoProducto.Filtrado,
@@ -293,11 +170,7 @@ export const queryResolvers = {
       });
     }
 
-    const pedido = mapPedidoRow(rows[0]);
-    for (const row of rows) {
-      agregarItemPedido(pedido, row);
-    }
-    return pedido;
+    return mapearPedidos(rows)[0];
   },
 
   pedidos: async (_parent, { mesaId, estado, limit }, contexto) => {
@@ -334,19 +207,8 @@ export const queryResolvers = {
       });
     }
 
-    const rows = await listarFilasConRelaciones(mesaId, mapEstadoFiltro(estado), limit);
-
-    const pedidos = new Map<number, Pedido>();
-    for (const row of rows) {
-      let pedido = pedidos.get(row.id);
-      if (!pedido) {
-        pedido = mapPedidoRow(row);
-        pedidos.set(row.id, pedido);
-      }
-      agregarItemPedido(pedido, row);
-    }
-
-    return [...pedidos.values()];
+    const rows = await listarFilasConRelaciones(mesaId, mapearEstadoFiltro(estado), limit);
+    return mapearPedidos(rows);
   },
 
     colaBarra: async (_parent, { limit }, contexto) => {
@@ -371,20 +233,7 @@ export const queryResolvers = {
 
     const rows = await listarFilasCola(limit);
 
-    const pedidos = new Map<number, Pedido>();
-
-    for (const row of rows) {
-      let pedido = pedidos.get(row.id);
-
-      if (!pedido) {
-        pedido = mapPedidoRow(row);
-        pedidos.set(row.id, pedido);
-      }
-
-      agregarItemPedido(pedido, row);
-    }
-
-    return [...pedidos.values()];
+    return mapearPedidos(rows);
   },
 
   resenas: async (_parent, args) => {

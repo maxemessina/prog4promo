@@ -1,7 +1,22 @@
 import * as db from "../db";
 import type { PoolClient } from "pg";
 import { calcularPrecio } from "../catalogo";
-import type { Numerico, Pedido, PedidoConItems, PedidoItem, Producto } from "../tipos";
+import type { DatosProducto, Numerico, Pedido, PedidoConItems, PedidoItem, Producto } from "../tipos";
+
+export function calcularSubtotal(cantidad: number, precioUnitario: Numerico | null): number {
+  return cantidad * Number(precioUnitario);
+}
+
+export function calcularImportesItem(
+  cantidad: number,
+  precioUnitario: Numerico | null,
+  producto: Pick<DatosProducto, "gramos" | "precio_base" | "precio_por_gramo">,
+): { subtotal: number; precioProducto: number } {
+  return {
+    subtotal: calcularSubtotal(cantidad, precioUnitario),
+    precioProducto: calcularPrecio(producto),
+  };
+}
 
 export interface PedidoMesaRow {
   id: number;
