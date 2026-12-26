@@ -1,8 +1,7 @@
 import { GraphQLError } from 'graphql';
 
 import { calcularPrecio, NOTAS_ORIGEN } from '../../catalogo';
-import { pool } from '../../db';
-import type { Numerico, Variedad } from '../../tipos';
+import type { Variedad } from '../../tipos';
 import type {
   MesaResolvers,
   Pedido,
@@ -10,30 +9,6 @@ import type {
 } from '../generated/resolvers-types';
 import { EstadoPedido, TipoProducto } from '../generated/resolvers-types';
 import type { ContextoGraphql } from '../contexto';
-
-interface PedidoMesaRow {
-  id: number;
-  mesa_id: number | null;
-  mesa: string | null;
-  cliente: string | null;
-  estado: string;
-  total: Numerico;
-  creado_en: Date;
-  item_id: number | null;
-  pedido_id: number | null;
-  producto_id: number | null;
-  cantidad: number | null;
-  precio_unitario: Numerico | null;
-  producto_nombre: string | null;
-  producto_tipo: string | null;
-  producto_variedad: string | null;
-  producto_tamano: string | null;
-  producto_gramos: number | null;
-  producto_precio_base: Numerico | null;
-  producto_precio_por_gramo: Numerico | null;
-  producto_descripcion: string | null;
-  producto_activo: boolean | null;
-}
 
 function mapEstadoPersistido(estado: string): EstadoPedido {
   switch (estado) {
