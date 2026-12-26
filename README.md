@@ -122,7 +122,7 @@ Las baterias funcional y de seguridad escriben en la base configurada. Ejecutar
 `npm test`, `npm run test:seguridad` y `npm run test:todo` solo con una base de
 prueba aislada y despues de verificar su destino.
 
-#### Integración de DataLoader con PostgreSQL
+#### Integración de DataLoader y panel con PostgreSQL
 
 `tests/graphql-loaders-db.test.ts` comprueba las relaciones, el conteo SQL para
 1 y 20 pedidos, las claves repetidas o ausentes y el aislamiento entre usuarios
@@ -158,6 +158,7 @@ $env:DB_PASSWORD = 'tfgco17_local_only'
 $env:SESSION_SECRET = 'tfgco17_session_local_only'
 $env:TFGCO17_DB_INTEGRATION = 'true'
 npx vitest run --maxWorkers=1 tests\graphql-loaders-db.test.ts
+npx vitest run --pool=threads --maxWorkers=1 tests\graphql-admin-panel-integracion.test.ts
 docker stop $nombre
 Remove-Item Env:\TFGCO17_DB_INTEGRATION, Env:\DB_HOST, Env:\DB_PORT, Env:\DB_NAME, Env:\DB_USER, Env:\DB_PASSWORD, Env:\SESSION_SECRET
 ```
@@ -166,6 +167,10 @@ El contenedor publica el puerto solo en localhost y `--rm` elimina su volumen
 anónimo al detenerlo. Las contraseñas anteriores son exclusivas de esta prueba
 descartable. Si se interrumpe la prueba, detener el contenedor indicado antes de
 terminar.
+
+Estas pruebas del panel están deshabilitadas sin `TFGCO17_DB_INTEGRATION=true`
+y usan tablas temporales en una conexión dedicada. Mientras las operaciones
+estén pendientes, sus pruebas fallan en rojo.
 
 #### Pruebas E2E aisladas
 
