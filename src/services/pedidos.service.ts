@@ -1,4 +1,5 @@
 import * as db from "../db";
+import type { PoolClient } from "pg";
 import { calcularPrecio } from "../catalogo";
 import type { Numerico, Pedido, PedidoConItems, PedidoItem, Producto } from "../tipos";
 
@@ -52,8 +53,29 @@ export interface PedidoConRelacionesRow {
   producto_precio_por_gramo: Numerico | null;
 }
 
-export async function obtenerFilasConRelaciones(id: number): Promise<PedidoConRelacionesRow[]> {
-  const { rows } = await db.pool.query<PedidoConRelacionesRow>(
+export type EstadoPedidoPersistido = "abierto" | "preparando" | "listo" | "entregado" | "cancelado";
+
+export class PedidoNoEncontradoError extends Error {}
+export class TransicionPedidoInvalidaError extends Error {}
+export class EstadoPedidoInconsistenteError extends Error {}
+
+const transicionesPermitidas: Record<EstadoPedidoPersistido, readonly EstadoPedidoPersistido[]> = {
+  abierto: ["preparando", "cancelado"],
+  preparando: ["listo"],
+  listo: ["entregado"],
+  entregado: [],
+  cancelado: [],
+};
+
+function esEstadoPedidoPersistido(estado: string): estado is EstadoPedidoPersistido {
+  return Object.prototype.hasOwnProperty.call(transicionesPermitidas, estado);
+}
+
+export async function obtenerFilasConRelaciones(
+  id: number,
+  conexion: Pick<PoolClient, "query"> = db.pool,
+): Promise<PedidoConRelacionesRow[]> {
+  const { rows } = await conexion.query<PedidoConRelacionesRow>(
     `SELECT
        p.id,
        p.mesa_id,
@@ -81,6 +103,55 @@ export async function obtenerFilasConRelaciones(id: number): Promise<PedidoConRe
     [id],
   );
   return rows;
+}
+
+export async function cambiarEstadoConRelaciones<T>(
+  id: number,
+  siguiente: EstadoPedidoPersistido,
+  prepararResultado: (rows: PedidoConRelacionesRow[]) => T,
+): Promise<T> {
+  const conexion = await db.pool.connect();
+  let transactionStarted = false;
+  try {
+    await conexion.query("BEGIN");
+    transactionStarted = true;
+    const pedido = await conexion.query<{ estado: string }>(
+      "SELECT estado FROM pedidos WHERE id = $1 FOR UPDATE",
+      [id],
+    );
+    if (!pedido.rows[0]) {
+      throw new PedidoNoEncontradoError("Pedido no encontrado.");
+    }
+
+    const actual = pedido.rows[0].estado;
+    if (!esEstadoPedidoPersistido(actual)) {
+      throw new EstadoPedidoInconsistenteError("Datos internos inconsistentes.");
+    }
+    if (!transicionesPermitidas[actual].includes(siguiente)) {
+      throw new TransicionPedidoInvalidaError("La transición de estado no está permitida.");
+    }
+
+    await conexion.query("UPDATE pedidos SET estado = $1 WHERE id = $2", [siguiente, id]);
+    const rows = await obtenerFilasConRelaciones(id, conexion);
+    if (rows.length === 0) {
+      throw new Error("No se pudo recuperar el pedido actualizado.");
+    }
+    const resultado = prepararResultado(rows);
+    await conexion.query("COMMIT");
+    transactionStarted = false;
+    return resultado;
+  } catch (error) {
+    if (transactionStarted) {
+      try {
+        await conexion.query("ROLLBACK");
+      } catch {
+        console.error("[pedidos] No se pudo revertir la transacción.");
+      }
+    }
+    throw error;
+  } finally {
+    conexion.release();
+  }
 }
 
 async function consultarFilasConRelaciones(
