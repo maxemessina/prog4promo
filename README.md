@@ -1,14 +1,15 @@
 # ☕ Cafetería Origen — proyecto didáctico de Ciberseguridad
 
-> Sitio web + API de una cafetería de especialidad **deliberadamente vulnerable**,
-> para el práctico de **Redes y Seguridad (Programación IV)**.
+> Sitio web + API de una cafetería de especialidad para el práctico de
+> **Redes y Seguridad (Programación IV)**. El TP4 partió de una aplicación
+> deliberadamente vulnerable; el TP final agrega correcciones y GraphQL.
 >
 > La historia es la de **Valentina**, que abrió una cafetería de especialidad y
 > necesita ordenar los pedidos que hoy anota en un cuaderno.
 
-El proyecto **funciona**: la web anda, la API responde, los pedidos se calculan
-y los tests pasan. Sobre esa base hay **fallas de seguridad reales** (OWASP Top 10)
-que los alumnos tienen que encontrar, observar, explicar y corregir.
+El proyecto conserva parte de la documentación histórica del TP4. Sus
+descripciones de vulnerabilidades y de funcionalidades pendientes reflejan
+el punto de partida y no deben tomarse como una auditoría del estado actual.
 
 ## TP final: especificaciones y TDD
 
@@ -34,18 +35,35 @@ Para trabajar fuera de Docker se necesita **Node.js 22.20.0 o superior**.
 Instalar las dependencias con `npm ci`; Docker utiliza Node.js 22 e instala
 las versiones fijadas en `package-lock.json`.
 
-El scaffold inicial de `POST /graphql` publica el SDL acordado y permite
-consultar `__typename`. Las operaciones funcionales aun no estan implementadas
-y responden con error; tampoco estan completos los controles de seguridad
-especificos de GraphQL. No usar este scaffold en produccion.
-Cada solicitud usa la sesion vigente del TP4 en su propio contexto; sin una
-sesion valida, el contexto contiene `sesion: null`.
-Los errores internos de GraphQL devuelven un mensaje generico y se registran
-sin detalles sensibles; los controles de seguridad restantes siguen pendientes.
-La sintaxis, validacion y variables invalidas de GraphQL responden con
-`BAD_USER_INPUT` y un mensaje en castellano.
-Los resolvers de `Query` y `Mutation` estan separados en `src/graphql/resolvers/`;
-sus operaciones siguen pendientes hasta implementarse en los tickets funcionales.
+`POST /graphql` implementa las consultas y mutaciones del SDL en
+[`src/graphql/schema.graphql`](src/graphql/schema.graphql). Cada solicitud
+utiliza su propia sesión y loaders; sin sesión válida, el contexto contiene
+`sesion: null`. Las mutaciones requieren el token CSRF vigente y la cookie de
+sesión correspondiente. Los errores internos devuelven un mensaje genérico.
+Las defensas y sus límites se describen en
+[`SEGURIDAD-GRAPHQL.md`](SEGURIDAD-GRAPHQL.md).
+
+### Operaciones GraphQL
+
+El SDL enlazado es la referencia completa de argumentos, tipos y nulabilidad.
+Las operaciones disponibles son:
+
+| Tipo | Operación | Uso |
+|---|---|---|
+| Query | `productos`, `producto` | Catálogo y filtros |
+| Query | `pedido`, `pedidos`, `colaBarra` | Pedidos y cola |
+| Query | `resenas` | Reseñas |
+| Query | `reportePorOrigen`, `usuarios` | Reportes y usuarios |
+| Query | `yo` | Usuario de la sesión actual o `null` |
+| Mutation | `login`, `logout` | Inicio y cierre de sesión |
+| Mutation | `crearPedido`, `cambiarEstadoPedido` | Creación y cambio de estado |
+| Mutation | `crearResena` | Crear una reseña |
+| Mutation | `cambiarRol`, `probarConexion` | Administración |
+
+Las operaciones y relaciones protegidas comprueban la sesión y el rol en sus
+resolvers; por ejemplo, `Mesa.pedidos` requiere mozo, barista o admin. El
+frontend todavía utiliza algunas rutas REST; no deben retirarse hasta migrar
+y probar sus clientes.
 
 Al modificar el SDL, ejecutar `npm run codegen` para regenerar los tipos de
 resolvers en `src/graphql/generated/resolvers-types.ts`; no editar ese archivo
@@ -54,8 +72,9 @@ tipos auxiliares de suscripcion por `unknown`; si el plugin de resolvers produce
 `any` en otras declaraciones, la generacion falla. Verificar con
 `npm run typecheck` y `npm run test:graphql:infra`.
 Para ejecutar todas las pruebas GraphQL actuales y la compatibilidad del
-middleware CSRF, usar `npm run test:graphql`. Estas pruebas usan datos aislados
-y no requieren escribir en una base de datos.
+middleware CSRF, usar `npm run test:graphql` con una base de prueba aislada:
+algunas pruebas crean y borran datos. Verificar siempre el destino antes de
+ejecutarlas.
 La documentacion del TP4 de abajo describe la base REST existente.
 
 ---
