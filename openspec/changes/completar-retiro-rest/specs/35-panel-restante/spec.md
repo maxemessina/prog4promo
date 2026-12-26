@@ -76,8 +76,28 @@ acepta decimales no negativos con hasta dos decimales y rango
 `NUMERIC(10,2)`. El limite de listas es de 1 a 100 y los IDs deben ser
 enteros positivos validos para la base. Los campos editables se validan con
 Zod: nombre no vacio, tipo permitido, gramos entero no negativo cuando se
-informa y textos acotados; no se interpretan como SQL ni HTML. Los limites
-concretos de longitud deben acordarse en la revision antes de implementar.
+informa y textos acotados; no se interpretan como SQL ni HTML.
+
+**Enmienda propuesta, pendiente de revision y aprobacion:** `nombre` admite
+hasta 120 unidades UTF-16 y debe contener algun caracter distinto de espacios;
+`descripcion` admite hasta 2000 unidades UTF-16, incluso vacia; `tamanio`
+admite null o hasta 40 unidades UTF-16. No se recortan ni normalizan los
+valores al guardarlos. `variedad` admite null, Brasil, Colombia o Etiopía;
+`gramosCafe` admite null o enteros entre 0 y 2147483647.
+
+La entrada decimal mantiene los limites anteriores, pero su combinacion debe
+dar un precio final entero entre 0 y 2147483647, calculado exactamente como
+`precioBase + (gramosCafe o 0) * precioPorGramo`, sin redondeo ni aritmetica
+de punto flotante para la validacion. Esto preserva `precio: Int!`; no implica
+que cada componente deba ser entero. Rechazar con `BAD_USER_INPUT` una
+combinacion fraccionaria o fuera de rango, antes de escribir.
+
+Antes de habilitar estas escrituras, el equipo debe acordar el tratamiento de
+productos activos preexistentes con datos incompatibles, y aprobar y probar
+un control de subtotal y total de pedido antes de persistir: un precio valido
+puede producir un total que exceda `Int`. No modificar datos historicos ni
+redondearlos automaticamente. Estas condiciones no estan aprobadas por la
+validacion automatica ni por la aprobacion anterior del contrato incompleto.
 
 ## ADDED Requirements
 
@@ -96,6 +116,21 @@ GraphQL de la spec 01; los internos MUST ser genericos y no revelar secretos.
 - **GIVEN** IDs, limites, importes o datos de producto invalidos, un nombre duplicado o un producto inexistente
 - **WHEN** ADMIN ejecuta la operacion correspondiente
 - **THEN** recibe BAD_USER_INPUT para entradas y duplicados o NOT_FOUND para el recurso ausente, sin cambios parciales ni detalles internos.
+
+#### Scenario: CA-2a Limites propuestos de texto
+- **GIVEN** ADMIN y datos cuyos textos estan exactamente en los limites propuestos o los exceden por una unidad UTF-16
+- **WHEN** solicita crear o editar un producto
+- **THEN** los valores dentro del limite se conservan y los que lo exceden producen BAD_USER_INPUT sin cambios.
+
+#### Scenario: CA-2b Precio final representable
+- **GIVEN** ADMIN y componentes decimales validos cuyo precio final sea entero, fraccionario o superior a 2147483647
+- **WHEN** solicita crear o editar un producto
+- **THEN** solo el precio entero dentro de rango se acepta; las demas combinaciones producen BAD_USER_INPUT sin cambios ni redondeo.
+
+#### Scenario: CA-2c Pedido que excede el rango
+- **GIVEN** productos y cantidades validos cuyo subtotal o total supera 2147483647
+- **WHEN** se intenta crear el pedido GraphQL
+- **THEN** se devuelve BAD_USER_INPUT antes de persistir el pedido o sus items.
 
 ### Requirement: Gestion de productos
 

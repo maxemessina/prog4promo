@@ -40,6 +40,32 @@ Para cada caso el equipo debe aprobar un reemplazo o aceptar expresamente
 que no forma parte del alcance y se elimina. No se inventa una equivalencia
 ni se decide retirar esas capacidades en este borrador.
 
+### Enmienda propuesta: limites y precio de productos
+
+La spec aprobada dejo pendientes las longitudes y permite precios base y por
+gramo con centavos, pero tanto `ProductoAdministrable.precio` como
+`Producto.precio` son `Int!`. Por ejemplo, base `0.01` y cero gramos produce
+un precio fraccionario que GraphQL no puede serializar. Un precio entero de
+2147483647 tambien puede producir un subtotal o total fuera de `Int` al
+comprar varias unidades; en el servicio actual el pedido se persiste antes
+de devolver la respuesta. Esta incompatibilidad requiere revision explicita.
+
+Se propone mantener `Int`, fijar los limites de texto de la spec 35 y aceptar
+solo combinaciones cuyo precio final exacto sea entero y representable. Las
+validaciones deben operar en centavos enteros, no redondear ni depender de
+aproximaciones binarias. Ademas, se propone rechazar un pedido cuyo subtotal
+o total no sea representable antes de cualquier escritura. La regla de
+pedidos requiere actualizar su spec y completar su propio ciclo rojo/verde;
+esta propuesta no autoriza por si sola ese cambio.
+
+Antes del despliegue, comprobar en una base aislada que la lectura y la compra
+de productos existentes sigue siendo compatible; acordar por separado el
+tratamiento de las filas incompatibles sin modificarlas automaticamente.
+Revisar el comportamiento de las rutas y consumidores REST durante la
+transicion. Alternativamente, el equipo puede rechazar esta propuesta y
+disenar tipos decimales en todo el contrato publico, pedidos y clientes; no
+se considera equivalente cambiar solo el tipo administrativo.
+
 ## Decisiones propuestas
 
 1. Los campos nuevos del panel requieren ADMIN del lado del servidor; anonimo
