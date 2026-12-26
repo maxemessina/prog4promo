@@ -498,6 +498,67 @@ describe('API GraphQL de pedidos', () => {
     );
   });
 
+  it('combina mesa, estado y límite sin perder los ítems del pedido más reciente', async () => {
+    await crearPedidoDirecto(4, 'abierto');
+    await crearPedidoDirecto(4, 'entregado');
+    await crearPedidoDirecto(5, 'abierto');
+    const reciente = await crearPedidoDirecto(4, 'abierto');
+
+    const response = await enviarConsultaAutenticada(
+      `query Pedidos($mesaId: Int, $estado: EstadoPedido, $limite: Int) {
+        pedidos(mesaId: $mesaId, estado: $estado, limit: $limite) {
+          id estado items { cantidad producto { id } }
+        }
+      }`,
+      { mesaId: 4, estado: 'PENDIENTE', limite: 1 },
+      'admin',
+    );
+
+    expect(response.body.errors).toBeUndefined();
+    expect(response.body.data.pedidos).toEqual([{
+      id: String(reciente),
+      estado: 'PENDIENTE',
+      items: [
+        { cantidad: 2, producto: { id: espressoId } },
+        { cantidad: 1, producto: { id: muffinId } },
+      ],
+    }]);
+  });
+
+  it('colaBarra conserva los pedidos activos más recientes y todos sus ítems', async () => {
+    const pendiente = await crearPedidoDirecto(4, 'abierto');
+    const preparando = await crearPedidoDirecto(5, 'preparando');
+    await crearPedidoDirecto(4, 'entregado');
+
+    const response = await enviarConsultaAutenticada(
+      `query Cola($limite: Int) {
+        colaBarra(limit: $limite) { id estado items { cantidad producto { id } } }
+      }`,
+      { limite: 2 },
+      'barista',
+    );
+
+    expect(response.body.errors).toBeUndefined();
+    expect(response.body.data.colaBarra).toEqual([
+      {
+        id: String(preparando),
+        estado: 'EN_PREPARACION',
+        items: [
+          { cantidad: 2, producto: { id: espressoId } },
+          { cantidad: 1, producto: { id: muffinId } },
+        ],
+      },
+      {
+        id: String(pendiente),
+        estado: 'PENDIENTE',
+        items: [
+          { cantidad: 2, producto: { id: espressoId } },
+          { cantidad: 1, producto: { id: muffinId } },
+        ],
+      },
+    ]);
+  });
+
   it('respeta el límite de pedidos', async () => {
     const primero = await crearPedidoDirecto(4);
     const segundo = await crearPedidoDirecto(4);
