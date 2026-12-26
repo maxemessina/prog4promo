@@ -2,13 +2,18 @@ import { GraphQLError } from 'graphql';
 import { z } from 'zod';
 
 import { calcularPrecio, NOTAS_ORIGEN } from '../../catalogo';
-import { pool } from '../../db';
 import { listar as listarComentarios } from '../../services/comentarios.service';
 import { listar as listarUsuarios } from '../../services/usuarios.service';
 import {
+  listarFilasCola,
+  listarFilasConRelaciones,
+  obtenerFilasConRelaciones,
+  type PedidoConRelacionesRow,
+} from '../../services/pedidos.service';
+import {
   reportePorOrigen as obtenerReportePorOrigen,
 } from '../../services/reportes.service';
-import type { Numerico, Variedad } from '../../tipos';
+import type { Variedad } from '../../tipos';
 import type { ContextoGraphql } from '../contexto';
 import type {
   Pedido,
@@ -28,26 +33,6 @@ const fechaReporteSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((fecha
     fechaUtc.getUTCDate() === dia
   );
 }).nullish();
-
-interface PedidoRow {
-  id: number;
-  mesa_id: number | null;
-  mesa_numero: number | null;
-  estado: string;
-  total: Numerico;
-  creado_en: Date;
-  item_id: number | null;
-  producto_id: number | null;
-  cantidad: number | null;
-  precio_unitario: Numerico | null;
-  producto_nombre: string | null;
-  producto_tipo: string | null;
-  producto_variedad: string | null;
-  producto_tamano: string | null;
-  producto_gramos: number | null;
-  producto_precio_base: Numerico | null;
-  producto_precio_por_gramo: Numerico | null;
-}
 
 function mapEstadoPersistido(estado: string): EstadoPedido {
   switch (estado) {
@@ -121,7 +106,7 @@ function mapProductoGraphql(producto: Awaited<ReturnType<typeof listarProductos>
     precio: producto.precio,
   };
 }
-function mapPedidoRow(row: PedidoRow): Pedido {
+function mapPedidoRow(row: PedidoConRelacionesRow): Pedido {
   let mesa = null;
   if (row.mesa_id !== null && row.mesa_numero !== null) {
     mesa = {
@@ -143,7 +128,7 @@ function mapPedidoRow(row: PedidoRow): Pedido {
   };
 }
 
-function agregarItemPedido(pedido: Pedido, row: PedidoRow): void {
+function agregarItemPedido(pedido: Pedido, row: PedidoConRelacionesRow): void {
   if (row.item_id === null || row.producto_id === null) return;
 
   let tipoProducto: TipoProducto;
@@ -300,33 +285,7 @@ export const queryResolvers = {
       });
     }
 
-    const { rows } = await pool.query<PedidoRow>(
-      `SELECT
-         p.id,
-         p.mesa_id,
-         m.numero AS mesa_numero,
-         p.estado,
-         p.total,
-         p.creado_en,
-         pi.id AS item_id,
-         pi.producto_id,
-         pi.cantidad,
-         pi.precio_unitario,
-         pr.nombre AS producto_nombre,
-         pr.tipo AS producto_tipo,
-         pr.variedad AS producto_variedad,
-         pr.tamano AS producto_tamano,
-         pr.gramos AS producto_gramos,
-         pr.precio_base AS producto_precio_base,
-         pr.precio_por_gramo AS producto_precio_por_gramo
-       FROM pedidos p
-       LEFT JOIN mesas m ON m.id = p.mesa_id
-       LEFT JOIN pedido_items pi ON pi.pedido_id = p.id
-       LEFT JOIN productos pr ON pr.id = pi.producto_id
-       WHERE p.id = $1
-       ORDER BY pi.id`,
-      [pedidoId],
-    );
+    const rows = await obtenerFilasConRelaciones(pedidoId);
 
     if (rows.length === 0) {
       throw new GraphQLError('Pedido no encontrado.', {
@@ -375,54 +334,7 @@ export const queryResolvers = {
       });
     }
 
-    const condiciones = ['1 = 1'];
-    const valores: unknown[] = [];
-
-    if (mesaId !== null && mesaId !== undefined) {
-      valores.push(mesaId);
-      condiciones.push(`p.mesa_id = $${valores.length}`);
-    }
-
-    const estadoPersistido = mapEstadoFiltro(estado);
-    if (estadoPersistido) {
-      valores.push(estadoPersistido);
-      condiciones.push(`p.estado = $${valores.length}`);
-    }
-
-    valores.push(limit);
-    const { rows } = await pool.query<PedidoRow>(
-      `WITH pedidos_seleccionados AS (
-         SELECT p.*, m.numero AS mesa_numero
-         FROM pedidos p
-         LEFT JOIN mesas m ON m.id = p.mesa_id
-         WHERE ${condiciones.join(' AND ')}
-         ORDER BY p.id DESC
-         LIMIT $${valores.length}
-       )
-       SELECT
-         ps.id,
-         ps.mesa_id,
-         ps.mesa_numero,
-         ps.estado,
-         ps.total,
-         ps.creado_en,
-         pi.id AS item_id,
-         pi.producto_id,
-         pi.cantidad,
-         pi.precio_unitario,
-         pr.nombre AS producto_nombre,
-         pr.tipo AS producto_tipo,
-         pr.variedad AS producto_variedad,
-         pr.tamano AS producto_tamano,
-         pr.gramos AS producto_gramos,
-         pr.precio_base AS producto_precio_base,
-         pr.precio_por_gramo AS producto_precio_por_gramo
-       FROM pedidos_seleccionados ps
-       LEFT JOIN pedido_items pi ON pi.pedido_id = ps.id
-       LEFT JOIN productos pr ON pr.id = pi.producto_id
-       ORDER BY ps.id DESC, pi.id`,
-      valores,
-    );
+    const rows = await listarFilasConRelaciones(mesaId, mapEstadoFiltro(estado), limit);
 
     const pedidos = new Map<number, Pedido>();
     for (const row of rows) {
@@ -457,39 +369,7 @@ export const queryResolvers = {
       });
     }
 
-    const { rows } = await pool.query<PedidoRow>(
-      `WITH pedidos_seleccionados AS (
-         SELECT p.*, m.numero AS mesa_numero
-         FROM pedidos p
-         LEFT JOIN mesas m ON m.id = p.mesa_id
-         WHERE p.estado IN ('abierto', 'preparando')
-         ORDER BY p.id DESC
-         LIMIT $1
-       )
-       SELECT
-         ps.id,
-         ps.mesa_id,
-         ps.mesa_numero,
-         ps.estado,
-         ps.total,
-         ps.creado_en,
-         pi.id AS item_id,
-         pi.producto_id,
-         pi.cantidad,
-         pi.precio_unitario,
-         pr.nombre AS producto_nombre,
-         pr.tipo AS producto_tipo,
-         pr.variedad AS producto_variedad,
-         pr.tamano AS producto_tamano,
-         pr.gramos AS producto_gramos,
-         pr.precio_base AS producto_precio_base,
-         pr.precio_por_gramo AS producto_precio_por_gramo
-       FROM pedidos_seleccionados ps
-       LEFT JOIN pedido_items pi ON pi.pedido_id = ps.id
-       LEFT JOIN productos pr ON pr.id = pi.producto_id
-       ORDER BY ps.id DESC, pi.id`,
-      [limit],
-    );
+    const rows = await listarFilasCola(limit);
 
     const pedidos = new Map<number, Pedido>();
 
