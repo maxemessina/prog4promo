@@ -65,6 +65,109 @@ resolvers; por ejemplo, `Mesa.pedidos` requiere mozo, barista o admin. El
 frontend todavía utiliza algunas rutas REST; no deben retirarse hasta migrar
 y probar sus clientes.
 
+#### Ejemplos con operaciones nombradas y variables
+
+Estos ejemplos corresponden al SDL de esta rama. Enviar por `POST /graphql`
+un objeto JSON con `query`, `operationName` y `variables`; elegir una sola
+operación del bloque por solicitud. Los IDs son ejemplos: deben reemplazarse
+por registros existentes de una base de prueba aislada.
+
+Las mutaciones requieren cookie y token CSRF vigente. En esta versión el
+token se obtiene con `GET /api/csrf-token` y se envía en `X-CSRF-Token`,
+conservando las cookies; después de iniciar o cerrar sesión hay que obtener
+uno nuevo. No publicar contraseñas, cookies ni tokens en capturas o logs.
+Las operaciones administrativas requieren ADMIN; la cola admite BARISTA o
+ADMIN, y la lista de pedidos admite MOZO, BARISTA o ADMIN. Crear pedidos
+requiere CLIENTE, MOZO o ADMIN; cambiar estados requiere BARISTA o ADMIN.
+Crear una reseña requiere sesión.
+
+```graphql
+query Productos($filtro: FiltroProductos, $limit: Int) {
+  productos(filtro: $filtro, limit: $limit) { id nombre tipo precio }
+}
+
+query Producto($id: ID!) {
+  producto(id: $id) { id nombre tipo precio }
+}
+
+query Pedido($id: ID!) {
+  pedido(id: $id) { id estado total mesa { numero } }
+}
+
+query Pedidos($limit: Int) {
+  pedidos(limit: $limit) { id estado total }
+}
+
+query ColaBarra($limit: Int) {
+  colaBarra(limit: $limit) { id estado total }
+}
+
+query Resenas($limit: Int) {
+  resenas(limit: $limit) { autor texto puntaje }
+}
+
+query ReportePorOrigen($desde: String, $hasta: String, $limit: Int) {
+  reportePorOrigen(desde: $desde, hasta: $hasta, limit: $limit) {
+    origen unidades facturado
+  }
+}
+
+query Usuarios($limit: Int) {
+  usuarios(limit: $limit) { id usuario rol }
+}
+
+query Yo {
+  yo { id usuario rol }
+}
+
+mutation Login($usuario: String!, $contrasena: String!) {
+  login(usuario: $usuario, contrasena: $contrasena) { id usuario rol }
+}
+
+mutation Logout {
+  logout
+}
+
+mutation CrearPedido($input: NuevoPedidoInput!) {
+  crearPedido(input: $input) { id estado total }
+}
+
+mutation CambiarEstadoPedido($id: ID!, $estado: EstadoPedido!) {
+  cambiarEstadoPedido(id: $id, estado: $estado) { id estado }
+}
+
+mutation CrearResena($texto: String!, $puntaje: Int!) {
+  crearResena(texto: $texto, puntaje: $puntaje) { id texto puntaje }
+}
+
+mutation CambiarRol($usuarioId: ID!, $rol: Rol!) {
+  cambiarRol(usuarioId: $usuarioId, rol: $rol) { id usuario rol }
+}
+
+mutation ProbarConexion($host: String!) {
+  probarConexion(host: $host)
+}
+```
+
+| `operationName` | Ejemplo de `variables` |
+|---|---|
+| `Productos` | `{"filtro":{"tipo":"EXPRESO"},"limit":20}` |
+| `Producto`, `Pedido` | `{"id":"1"}` |
+| `Pedidos`, `ColaBarra`, `Resenas`, `Usuarios` | `{"limit":20}` |
+| `ReportePorOrigen` | `{"desde":"2026-01-01","hasta":"2026-12-31","limit":20}` |
+| `Yo`, `Logout` | `{}` |
+| `Login` | `{"usuario":"<usuario-de-prueba>","contrasena":"<contrasena-de-prueba>"}` |
+| `CrearPedido` | `{"input":{"mesaId":1,"items":[{"productoId":"1","cantidad":1}]}}` |
+| `CambiarEstadoPedido` | `{"id":"1","estado":"EN_PREPARACION"}` |
+| `CrearResena` | `{"texto":"Muy buen café","puntaje":5}` |
+| `CambiarRol` | `{"usuarioId":"2","rol":"CLIENTE"}` |
+| `ProbarConexion` | `{"host":"localhost"}` |
+
+Las mutaciones modifican datos salvo la prueba de conexión; ejecutar ejemplos
+solo en un entorno aislado. El cambio de estado debe respetar la transición
+actual del pedido y `CambiarRol` no permite cambiar el propio rol. Revisar
+`errors` incluso si el servidor responde HTTP 200.
+
 Al modificar el SDL, ejecutar `npm run codegen` para regenerar los tipos de
 resolvers en `src/graphql/generated/resolvers-types.ts`; no editar ese archivo
 a mano. El plugin local usa el generador oficial y reemplaza los `any` de sus
@@ -82,9 +185,23 @@ La documentacion del TP4 de abajo describe la base REST existente.
 ## 1. Levantar el proyecto
 
 Requisitos: **Docker Desktop** (o Docker Engine + Compose v2).
+Desde la carpeta del proyecto, copiar `.env.example` a `.env` si todavía no
+existe y configurar `POSTGRES_PASSWORD` y `SESSION_SECRET` con valores propios.
+No subir `.env` al repositorio. La contraseña de `DB_PASSWORD` debe coincidir
+con la del rol `origen_app` creado en `docker/initdb`; la configuración de
+ejemplo es solo para desarrollo local aislado.
+
+```powershell
+if (-not (Test-Path -LiteralPath .env)) {
+  Copy-Item .env.example .env
+}
+```
+
+El comando no sobrescribe un `.env` existente. Verificar que los nombres de
+contenedores, red y puerto definidos en `docker-compose.yml` no estén ocupados
+por otro entorno antes de iniciar.
 
 ```bash
-cd cafeteria-origen
 docker compose up -d --build
 ```
 
@@ -125,10 +242,10 @@ Hay **dos baterías**, y conviene entender la diferencia:
 
 | Comando | Qué mide | Al empezar | Al terminar |
 |---|---|---|---|
-| `npm test` | **Funcional**: el negocio (catálogo, pedidos, login, reportes) | ✔ en verde | ✔ en verde |
+| `npm test` | Funcionales, GraphQL y frontend | ✔ en verde | ✔ en verde |
 | `npm run test:seguridad` | **Seguridad**: comprueba que las fallas estén corregidas | ✘ en rojo | ✔ en verde |
 | `npm run test:graphql` | Infraestructura y seguridad GraphQL actuales | — | — |
-| `npm run test:todo` | Las dos baterías y las pruebas GraphQL actuales | — | — |
+| `npm run test:todo` | `npm test`, seguridad y E2E | — | — |
 
 ```bash
 docker compose -p origen-e2e -f docker-compose.test.yml exec app-test npm test
@@ -191,7 +308,10 @@ El objetivo es que termine en `✔` sin que se rompan los tests.
 | `mozo` | `mozo123` | mozo | Personal de sala |
 | `cliente` | `cliente` | cliente | Para probar la **escalada de privilegios** |
 
-Las contraseñas están en **texto plano** en la base (falla intencional).
+Al completarse la inicialización de la base, la aplicación almacena hashes
+bcrypt y migra los valores previos en texto plano. Las credenciales de ejemplo
+son públicas y solo deben usarse en un entorno de prueba aislado, nunca en
+producción.
 
 ---
 
