@@ -9,6 +9,10 @@ automatica no aprueba el contrato. No implementar antes de esa aprobacion.
   usuarios, cobertura de login/rate limiting y plan de despliegue.
 - [ ] 2. Acordar longitudes de entradas y representacion decimal; aprobar el
   contrato y actualizar, con revision, las referencias CSRF en las specs 08 y 34.
+- [ ] 2a. Revisar la enmienda de limites y precios de la spec 35, incluida la
+  compatibilidad de datos existentes y el rango de subtotales y totales.
+  Aprobar en PR la decision y actualizar la spec de pedidos antes de cambiar
+  su implementacion; la enmienda no constituye aprobacion automatica.
 - [ ] 3. Para cada CA-1 a CA-16, escribir y ejecutar primero un test nombrado
   que falle por el comportamiento ausente; guardar evidencia y hacer commit
   rojo manual. Implementar el minimo, ejecutar el test y hacer commit verde
