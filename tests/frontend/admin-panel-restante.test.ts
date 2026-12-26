@@ -29,6 +29,10 @@ async function prepararPanel(opciones: {
   producto?: Modo;
   ventas?: Modo;
   diagnostico?: Modo;
+  resumen?: Modo;
+  facturado?: string;
+  ticketPromedio?: string;
+  responderVentas?: (variables: Record<string, unknown>) => Promise<Respuesta>;
 } = {}) {
   const raiz = process.cwd();
   const html = readFileSync(path.join(raiz, 'src', 'public', 'admin.html'), 'utf8');
@@ -75,13 +79,16 @@ async function prepararPanel(opciones: {
       return respuesta({ data: { productosAdmin: productos.slice(inicio, inicio + 20) } });
     }
     if (query.includes('ventasVariedadAdmin')) {
+      if (opciones.responderVentas) return opciones.responderVentas(variables);
       if (opciones.ventas === 'error') return respuesta({ errors: [{ message: 'Reporte rechazado' }] });
       const inicio = variables.despuesProductoId ? Number(variables.despuesProductoId) : 0;
       return respuesta({ data: { ventasVariedadAdmin: ventas.slice(inicio, inicio + 20) } });
     }
     if (query.includes('resumenVentasAdmin')) {
+      if (opciones.resumen === 'error') return respuesta({ errors: [{ message: 'Resumen rechazado' }] });
       return respuesta({ data: { resumenVentasAdmin: {
-        facturado: '2900.00', pedidos: '2', ticketPromedio: '1450.00',
+        facturado: opciones.facturado ?? '2900.00', pedidos: '2',
+        ticketPromedio: opciones.ticketPromedio ?? '1450.00',
         masVendido: null, cantidadPorTipo: [],
       } } });
     }
@@ -174,6 +181,31 @@ describe('TFGCO-17 CA-11: resultados del panel con GraphQL', () => {
     expect(fetch.mock.calls.some(([url]) => url.startsWith('/api/reportes/'))).toBe(false);
   });
 
+  it('representa importes grandes sin perder centavos', async () => {
+    await prepararPanel({ facturado: '9007199254740993.01', ticketPromedio: '1.2345678901234567' });
+    await vi.waitFor(() => {
+      expect(document.querySelector('#kpis')?.textContent).toContain('9.007.199.254.740.993,01');
+      expect(document.querySelector('#kpis-reportes')?.textContent).toContain('9.007.199.254.740.993,01');
+      expect(document.querySelector('#kpis-reportes')?.textContent).toContain('1,2345678901234567');
+    });
+  });
+
+  it('muestra errores del resumen en lugar de cifras ficticias', async () => {
+    await prepararPanel({ resumen: 'error' });
+    await vi.waitFor(() => {
+      expect(document.querySelector('#kpis')?.textContent).toContain('Resumen rechazado');
+      expect(document.querySelector('#kpis-reportes')?.textContent).toContain('Resumen rechazado');
+    });
+  });
+
+  it('rechaza importes invalidos en vez de mostrarlos como cero', async () => {
+    await prepararPanel({ facturado: 'invalido' });
+    await vi.waitFor(() => {
+      expect(document.querySelector('#kpis')?.textContent).toContain('importe recibido no es válido');
+      expect(document.querySelector('#kpis-reportes')?.textContent).toContain('importe recibido no es válido');
+    });
+  });
+
   it('pagina todas las ventas y muestra texto no interpretado como HTML', async () => {
     const { operaciones, fetch } = await prepararPanel();
     input('#reporte-variedad').value = 'Brasil';
@@ -209,6 +241,45 @@ describe('TFGCO-17 CA-11: resultados del panel con GraphQL', () => {
     expect(document.querySelector('#reporte-feedback')?.textContent).toContain('Reporte rechazado');
     expect(operaciones.filter((operacion) => operacion.query.includes('ventasVariedadAdmin')).at(-1)?.variables.variedad)
       .toBe('Colombia');
+  });
+
+  it('descarta el resultado tardio de una consulta anterior', async () => {
+    let liberarAnterior: (valor: Respuesta) => void = () => { throw new Error('Consulta anterior no iniciada'); };
+    const anterior = new Promise<Respuesta>((resolver) => { liberarAnterior = resolver; });
+    await prepararPanel({
+      responderVentas: async (variables) => variables.variedad === 'Brasil'
+        ? anterior
+        : respuesta({ data: { ventasVariedadAdmin: [{
+          productoId: '2', variedad: 'Colombia', nombre: 'Nuevo', unidades: '1', total: '12.00',
+        }] } }),
+    });
+    input('#reporte-variedad').value = 'Brasil';
+    document.querySelector<HTMLButtonElement>('#btn-reporte-variedad')?.click();
+    input('#reporte-variedad').value = 'Colombia';
+    document.querySelector<HTMLButtonElement>('#btn-reporte-variedad')?.click();
+    await vi.waitFor(() => expect(document.querySelector('#tabla-ventas')?.textContent).toContain('Nuevo'));
+    liberarAnterior(respuesta({ data: { ventasVariedadAdmin: [{
+      productoId: '1', variedad: 'Brasil', nombre: 'Anterior', unidades: '1', total: '10.00',
+    }] } }));
+    await new Promise((resolver) => setTimeout(resolver, 0));
+    expect(document.querySelector('#tabla-ventas')?.textContent).toContain('Nuevo');
+    expect(document.querySelector('#tabla-ventas')?.textContent).not.toContain('Anterior');
+  });
+
+  it('no muestra resultados parciales si falla una pagina posterior', async () => {
+    await prepararPanel({
+      responderVentas: async (variables) => variables.despuesProductoId
+        ? respuesta({ errors: [{ message: 'Segunda pagina rechazada' }] })
+        : respuesta({ data: { ventasVariedadAdmin: Array.from({ length: 20 }, (_, indice) => ({
+          productoId: String(indice + 1), variedad: 'Brasil', nombre: `Cafe ${indice + 1}`,
+          unidades: '1', total: '100.00',
+        })) } }),
+    });
+    input('#reporte-variedad').value = 'Brasil';
+    document.querySelector<HTMLButtonElement>('#btn-reporte-variedad')?.click();
+    await vi.waitFor(() => expect(document.querySelector('#reporte-feedback')?.textContent).toContain('Segunda pagina rechazada'));
+    expect(document.querySelector('#tabla-ventas')?.textContent).toBe('');
+    expect(document.querySelector('#reporte-feedback')?.classList.contains('is-error')).toBe(true);
   });
 });
 
