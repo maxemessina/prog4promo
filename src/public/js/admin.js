@@ -8,6 +8,9 @@
   var usuario = null;
   var productosCache = {};
   var solicitudToken = null;
+  var versionResumen = 0;
+  var versionVentas = 0;
+  var versionDiagnostico = 0;
 
   // Estado de la cola de barra.
   var intervaloColaBarra = null;
@@ -20,6 +23,24 @@
 
   function money(valor) {
     return Number(valor || 0).toLocaleString('es-AR', { style: 'currency', currency: 'ARS' });
+  }
+
+  function dineroExacto(valor) {
+    if (typeof valor !== 'string' || !/^-?\d+(?:\.\d+)?$/.test(valor)) {
+      throw new Error('El importe recibido no es válido.');
+    }
+    var negativo = valor.charAt(0) === '-';
+    var partes = (negativo ? valor.slice(1) : valor).split('.');
+    var entero = partes[0].replace(/^0+(?=\d)/, '').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    var decimales = (partes[1] || '').replace(/0+$/, '').padEnd(2, '0');
+    return (negativo ? '-' : '') + '$\u00a0' + entero + ',' + decimales;
+  }
+
+  function cantidadExacta(valor) {
+    if (typeof valor !== 'string' || !/^\d+$/.test(valor)) {
+      throw new Error('La cantidad recibida no es válida.');
+    }
+    return valor;
   }
 
   function elemento(etiqueta, texto, clase) {
@@ -195,34 +216,63 @@
     cargarResumen();
     cargarPedidos();
     cargarProductos();
-    cargarReportes();
     cargarUsuarios();
   }
 
   /* ---------------------------------------------------------------- resumen */
   function cargarResumen() {
-    api('/reportes/facturacion').then(function (f) {
-      api('/reportes/mas-vendido').then(function (m) {
-        api('/reportes/cantidad-vendida').then(function (c) {
-          var mas = m.data.producto;
-          var kpis = [
-            { label: 'Facturación total', value: money(f.data.facturado) },
-            { label: 'Pedidos registrados', value: f.data.pedidos },
-            {
-              label: 'Producto más vendido',
-              value: mas ? mas.nombre : '—',
-            },
-            {
-              label: 'Unidades por tipo',
-              value: Object.keys(c.data.cantidadVendida || {})
-                .map(function (k) { return k + ': ' + c.data.cantidadVendida[k]; })
-                .join(' · ') || '—',
-            },
-          ];
+    var version = ++versionResumen;
+    var usuarioActual = usuario;
+    $('#kpis').replaceChildren(elemento('p', 'Cargando indicadores…'));
+    $('#kpis-reportes').replaceChildren(elemento('p', 'Cargando indicadores…'));
 
-          renderizarKpis($('#kpis'), kpis);
-        });
-      });
+    window.consultar(
+      `query ResumenVentasAdmin {
+        resumenVentasAdmin {
+          facturado pedidos ticketPromedio
+          masVendido { nombre unidades }
+          cantidadPorTipo { tipo unidades }
+        }
+      }`,
+      {},
+    ).then(function (datos) {
+      if (version !== versionResumen || usuario !== usuarioActual) return;
+      var resumen = datos.resumenVentasAdmin;
+      if (!resumen || !Array.isArray(resumen.cantidadPorTipo)) {
+        throw new Error('El resumen recibido no es válido.');
+      }
+      var facturado = dineroExacto(resumen.facturado);
+      var pedidos = cantidadExacta(resumen.pedidos);
+      var promedio = dineroExacto(resumen.ticketPromedio);
+      var mas = resumen.masVendido;
+      if (mas !== null && (!mas || typeof mas.nombre !== 'string')) {
+        throw new Error('El producto más vendido no es válido.');
+      }
+      var unidades = resumen.cantidadPorTipo.map(function (fila) {
+        if (!fila || typeof fila.tipo !== 'string') {
+          throw new Error('El tipo de producto no es válido.');
+        }
+        return fila.tipo + ': ' + cantidadExacta(fila.unidades);
+      }).join(' · ') || '—';
+      var masReportes = mas ? mas.nombre + ' (' + cantidadExacta(mas.unidades) + ')' : '—';
+
+      renderizarKpis($('#kpis'), [
+        { label: 'Facturación total', value: facturado },
+        { label: 'Pedidos registrados', value: pedidos },
+        { label: 'Producto más vendido', value: mas ? mas.nombre : '—' },
+        { label: 'Unidades por tipo', value: unidades },
+      ]);
+      renderizarKpis($('#kpis-reportes'), [
+        { label: 'Facturación', value: facturado },
+        { label: 'Pedidos', value: pedidos },
+        { label: 'Ticket promedio', value: promedio },
+        { label: 'Más vendido', value: masReportes },
+      ]);
+    }).catch(function (error) {
+      if (version !== versionResumen || usuario !== usuarioActual) return;
+      var mensaje = 'No se pudieron cargar los indicadores: ' + (error.message || 'error');
+      $('#kpis').replaceChildren(elemento('p', mensaje, 'form-feedback is-error'));
+      $('#kpis-reportes').replaceChildren(elemento('p', mensaje, 'form-feedback is-error'));
     });
   }
 
@@ -786,35 +836,53 @@
   }
 
   /* -------------------------------------------------------------- reportes */
-  function cargarReportes() {
-    api('/reportes/facturacion').then(function (f) {
-      api('/reportes/ticket-promedio').then(function (t) {
-        api('/reportes/mas-vendido').then(function (m) {
-          var mas = m.data.producto;
-          var kpis = [
-            { label: 'Facturación', value: money(f.data.facturado) },
-            { label: 'Pedidos', value: f.data.pedidos },
-            { label: 'Ticket promedio', value: money(t.data.promedio) },
-            { label: 'Más vendido', value: mas ? mas.nombre + ' (' + mas.unidades + ')' : '—' },
-          ];
-          renderizarKpis($('#kpis-reportes'), kpis);
-        });
-      });
-    });
-  }
-
-  function consultarVentas() {
+  async function consultarVentas() {
     var caja = $('#reporte-feedback');
     var variedad = $('#reporte-variedad').value;
+    var version = ++versionVentas;
+    var usuarioActual = usuario;
+    var cursor = null;
+    var ultimoId = 0;
+    var ventas = [];
+    var tabla = $('#tabla-ventas');
 
-    api('/reportes/ventas-por-variedad?variedad=' + encodeURIComponent(variedad)).then(function (resp) {
-      if (!resp.ok) {
-        feedback(caja, 'Error: ' + (resp.data.error || 'desconocido'), false);
-        $('#tabla-ventas').replaceChildren();
-        return;
+    caja.className = 'form-feedback';
+    caja.textContent = 'Consultando…';
+    tabla.replaceChildren();
+
+    try {
+      while (true) {
+        var datos = await window.consultar(
+          `query VentasVariedadAdmin($variedad: String!, $despuesProductoId: ID, $limit: Int!) {
+            ventasVariedadAdmin(variedad: $variedad, despuesProductoId: $despuesProductoId, limit: $limit) {
+              productoId variedad nombre unidades total
+            }
+          }`,
+          { variedad: variedad, despuesProductoId: cursor, limit: 20 },
+        );
+        if (version !== versionVentas || usuario !== usuarioActual) return;
+        var pagina = datos.ventasVariedadAdmin;
+        if (!Array.isArray(pagina) || pagina.length > 20) {
+          throw new Error('El reporte recibido no es válido.');
+        }
+        pagina.forEach(function (venta) {
+          var id = venta && Number(venta.productoId);
+          if (!venta || typeof venta.productoId !== 'string' ||
+              !/^[1-9]\d*$/.test(venta.productoId) || !Number.isSafeInteger(id) ||
+              id > 2147483647 || id <= ultimoId || venta.variedad !== variedad ||
+              typeof venta.nombre !== 'string') {
+            throw new Error('El reporte recibido no es válido.');
+          }
+          cantidadExacta(venta.unidades);
+          dineroExacto(venta.total);
+          ultimoId = id;
+          ventas.push(venta);
+        });
+        if (pagina.length < 20) break;
+        cursor = String(ultimoId);
       }
-      var ventas = resp.data.ventas || [];
-      var cuerpo = crearTabla($('#tabla-ventas'), [
+
+      var cuerpo = crearTabla(tabla, [
         { texto: 'Origen' }, { texto: 'Producto' },
         { texto: 'Unidades', clase: 'num' }, { texto: 'Total', clase: 'num' },
       ]);
@@ -822,12 +890,16 @@
         var fila = elemento('tr');
         agregarCeldas(fila, [
           { texto: v.variedad }, { texto: v.nombre },
-          { texto: v.unidades, clase: 'num' }, { texto: money(v.total), clase: 'num' },
+          { texto: v.unidades, clase: 'num' }, { texto: dineroExacto(v.total), clase: 'num' },
         ]);
         cuerpo.appendChild(fila);
       });
       feedback(caja, 'Consulta realizada.', true);
-    });
+    } catch (error) {
+      if (version !== versionVentas || usuario !== usuarioActual) return;
+      tabla.replaceChildren();
+      feedback(caja, 'Error: ' + (error.message || 'desconocido'), false);
+    }
   }
 
   /* -------------------------------------------------------------- usuarios */
@@ -924,21 +996,30 @@
     evento.preventDefault();
 
     var caja = $('#password-feedback');
+    var campo = $('#nueva-password');
+    var nueva = campo.value;
+    var usuarioActual = usuario;
+    var boton = $('#form-password').querySelector('button[type="submit"]');
+    if (boton.disabled) return;
+    boton.disabled = true;
 
-    postJSON('/admin/cambiar-contrasena', {
-      nueva: $('#nueva-password').value,
-    }).then(function (resp) {
-      if (!resp.ok) {
-        feedback(
-          caja,
-          'No se pudo cambiar: ' + (resp.data.error || 'error desconocido'),
-          false,
-        );
-        return;
+    window.consultar(
+      `mutation CambiarMiContrasena($nueva: String!) {
+        cambiarMiContrasena(nueva: $nueva)
+      }`,
+      { nueva: nueva },
+    ).then(function (datos) {
+      if (usuario !== usuarioActual) return;
+      if (!datos || datos.cambiarMiContrasena !== true) {
+        throw new Error('El servidor no confirmó el cambio.');
       }
-
       feedback(caja, 'Contraseña actualizada.', true);
-      $('#nueva-password').value = '';
+      if (campo.value === nueva) campo.value = '';
+    }).catch(function (error) {
+      if (usuario !== usuarioActual) return;
+      feedback(caja, 'No se pudo cambiar: ' + (error.message || 'error desconocido'), false);
+    }).finally(function () {
+      boton.disabled = false;
     });
   }
   function probarConexion(evento) {
@@ -968,9 +1049,24 @@
 
   function verDiagnostico() {
     var salida = $('#salida-diagnostico');
+    var version = ++versionDiagnostico;
+    var usuarioActual = usuario;
     salida.textContent = 'Cargando…';
-    api('/_diagnostico').then(function (resp) {
-      salida.textContent = JSON.stringify(resp.data, null, 2);
+    window.consultar(
+      `query DiagnosticoAdmin {
+        diagnosticoAdmin { mensaje version }
+      }`,
+      {},
+    ).then(function (datos) {
+      if (version !== versionDiagnostico || usuario !== usuarioActual) return;
+      var diagnostico = datos.diagnosticoAdmin;
+      if (!diagnostico || typeof diagnostico.mensaje !== 'string' || typeof diagnostico.version !== 'string') {
+        throw new Error('El diagnóstico recibido no es válido.');
+      }
+      salida.textContent = JSON.stringify(diagnostico, null, 2);
+    }).catch(function (error) {
+      if (version !== versionDiagnostico || usuario !== usuarioActual) return;
+      salida.textContent = 'Error: ' + (error.message || 'No se pudo obtener el diagnóstico.');
     });
   }
 

@@ -49,6 +49,10 @@ las operaciones pendientes se incorporan en sus respectivos tickets.
 Las consultas administrativas `resumenVentasAdmin` y `ventasVariedadAdmin`
 requieren ADMIN. La segunda pagina por `despuesProductoId` y acepta limites de
 1 a 100; sus importes y cantidades se devuelven como texto decimal exacto.
+El panel ya usa GraphQL para esos reportes, el cambio de contraseña propia y
+el diagnóstico administrativo. Consulta todas las páginas de ventas y muestra
+los importes sin convertirlos a punto flotante. La gestión de productos y el
+token CSRF todavía conservan sus llamadas REST durante la migración.
 
 Al modificar el SDL, ejecutar `npm run codegen` para regenerar los tipos de
 resolvers en `src/graphql/generated/resolvers-types.ts`; no editar ese archivo
