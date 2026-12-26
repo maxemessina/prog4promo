@@ -681,6 +681,57 @@ describe('API GraphQL de pedidos', () => {
     expect(rows[0]?.estado).toBe('abierto');
   });
 
+  it('serializa cambios simultáneos del mismo pedido y solo permite una transición', async () => {
+    const id = await crearPedidoDirecto(4, 'abierto');
+    const respuestas = await Promise.all([
+      enviarCambioEstado(id, 'EN_PREPARACION', 'barista'),
+      enviarCambioEstado(id, 'EN_PREPARACION', 'barista'),
+    ]);
+
+    const exitosas = respuestas.filter((response) => !response.body.errors);
+    const rechazadas = respuestas.filter((response) => response.body.errors);
+    expect(exitosas).toHaveLength(1);
+    expect(rechazadas).toHaveLength(1);
+    expect(exitosas[0].body.data.cambiarEstadoPedido.estado).toBe('EN_PREPARACION');
+    expectErrorCode(rechazadas[0], 'BAD_USER_INPUT');
+    const { rows } = await query<{ estado: string }>(
+      'SELECT estado FROM pedidos WHERE id = $1',
+      [id],
+    );
+    expect(rows[0]?.estado).toBe('preparando');
+  });
+
+  it('revierte el cambio si el pedido actualizado contiene un producto inconsistente', async () => {
+    const id = await crearPedidoDirecto(4, 'abierto', false);
+    const producto = await query<{ id: number }>(
+      `INSERT INTO productos (nombre, tipo, precio_base)
+       VALUES ($1, 'tipo-inconsistente', 1000) RETURNING id`,
+      [`producto-inconsistente-${randomBytes(8).toString('hex')}`],
+    );
+    const productoInvalidoId = producto.rows[0].id;
+
+    try {
+      await query(
+        `INSERT INTO pedido_items (pedido_id, producto_id, cantidad, precio_unitario)
+         VALUES ($1, $2, 1, 1000)`,
+        [id, productoInvalidoId],
+      );
+      const response = await enviarCambioEstado(id, 'EN_PREPARACION', 'barista');
+
+      expectErrorCode(response, 'INTERNAL_SERVER_ERROR');
+      const { rows } = await query<{ estado: string }>(
+        'SELECT estado FROM pedidos WHERE id = $1',
+        [id],
+      );
+      expect(rows[0]?.estado).toBe('abierto');
+    } finally {
+      await query('DELETE FROM pedido_items WHERE pedido_id = $1 AND producto_id = $2', [
+        id, productoInvalidoId,
+      ]);
+      await query('DELETE FROM productos WHERE id = $1', [productoInvalidoId]);
+    }
+  });
+
   it('devuelve NOT_FOUND para un pedido inexistente', async () => {
     const response = await enviarCambioEstado(
       2147483647,
