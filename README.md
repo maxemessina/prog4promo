@@ -34,10 +34,9 @@ Para trabajar fuera de Docker se necesita **Node.js 22.20.0 o superior**.
 Instalar las dependencias con `npm ci`; Docker utiliza Node.js 22 e instala
 las versiones fijadas en `package-lock.json`.
 
-El scaffold inicial de `POST /graphql` publica el SDL acordado y permite
-consultar `__typename`. Las operaciones funcionales aun no estan implementadas
-y responden con error; tampoco estan completos los controles de seguridad
-especificos de GraphQL. No usar este scaffold en produccion.
+`POST /graphql` esta en migracion: el SDL contiene las operaciones ya
+implementadas y siguen pendientes otras funcionalidades y controles. No usar
+esta version en produccion.
 Cada solicitud usa la sesion vigente del TP4 en su propio contexto; sin una
 sesion valida, el contexto contiene `sesion: null`.
 Los errores internos de GraphQL devuelven un mensaje generico y se registran
@@ -45,7 +44,11 @@ sin detalles sensibles; los controles de seguridad restantes siguen pendientes.
 La sintaxis, validacion y variables invalidas de GraphQL responden con
 `BAD_USER_INPUT` y un mensaje en castellano.
 Los resolvers de `Query` y `Mutation` estan separados en `src/graphql/resolvers/`;
-sus operaciones siguen pendientes hasta implementarse en los tickets funcionales.
+las operaciones pendientes se incorporan en sus respectivos tickets.
+
+Las consultas administrativas `resumenVentasAdmin` y `ventasVariedadAdmin`
+requieren ADMIN. La segunda pagina por `despuesProductoId` y acepta limites de
+1 a 100; sus importes y cantidades se devuelven como texto decimal exacto.
 
 Al modificar el SDL, ejecutar `npm run codegen` para regenerar los tipos de
 resolvers en `src/graphql/generated/resolvers-types.ts`; no editar ese archivo

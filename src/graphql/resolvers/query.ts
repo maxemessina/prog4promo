@@ -11,7 +11,12 @@ import {
   obtenerFilasConRelaciones,
 } from '../../services/pedidos.service';
 import {
+  cantidadVendidaPorTipoExacta,
+  facturacion,
+  masVendido,
   reportePorOrigen as obtenerReportePorOrigen,
+  ticketPromedio,
+  ventasPorVariedadPaginadas,
 } from '../../services/reportes.service';
 import type { Variedad } from '../../tipos';
 import type { ContextoGraphql } from '../contexto';
@@ -22,7 +27,7 @@ import type {
 } from '../generated/resolvers-types';
 import { TipoProducto } from '../generated/resolvers-types';
 import { listar as listarProductos, obtener as obtenerProducto } from '../../services/catalogo.service';
-import { mapearEstadoFiltro, mapearPedidos } from '../mapeadores/pedidos';
+import { mapearEstadoFiltro, mapearPedidos, mapearTipoProducto } from '../mapeadores/pedidos';
 
 const fechaReporteSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((fecha) => {
   const [anio, mes, dia] = fecha.split('-').map(Number);
@@ -73,6 +78,20 @@ const tipoProductoGraphql = {
   filtrado: TipoProducto.Filtrado,
   pasteleria: TipoProducto.Pasteleria,
 } as const;
+
+function requerirAdminReportes(contexto: ContextoGraphql): void {
+  const usuario = contexto.sesion?.usuario;
+  if (!usuario) {
+    throw new GraphQLError('Debés iniciar sesión para consultar los reportes', {
+      extensions: { code: 'UNAUTHENTICATED' },
+    });
+  }
+  if (usuario.rol !== 'admin') {
+    throw new GraphQLError('No tenés permisos para consultar los reportes', {
+      extensions: { code: 'FORBIDDEN' },
+    });
+  }
+}
 
 export const queryResolvers = {
   productos: async (_parent, { filtro, limit }) => {
@@ -250,19 +269,7 @@ export const queryResolvers = {
   },
 
     reportePorOrigen: async (_parent, args, contexto) => {
-    const usuario = contexto.sesion?.usuario;
-
-    if (!usuario) {
-      throw new GraphQLError('Debés iniciar sesión para consultar los reportes', {
-        extensions: { code: 'UNAUTHENTICATED' },
-      });
-    }
-
-    if (usuario.rol !== 'admin') {
-      throw new GraphQLError('No tenés permisos para consultar los reportes', {
-        extensions: { code: 'FORBIDDEN' },
-      });
-    }
+    requerirAdminReportes(contexto);
 
     if (!fechaReporteSchema.safeParse(args.desde).success ||
         !fechaReporteSchema.safeParse(args.hasta).success) {
@@ -336,5 +343,57 @@ const usuarios = await listarUsuarios(limite);
       });
     }
     return obtenerDiagnostico();
+  },
+
+  resumenVentasAdmin: async (_parent, _args, contexto) => {
+    requerirAdminReportes(contexto);
+
+    const [totales, promedio, producto, cantidades] = await Promise.all([
+      facturacion(), ticketPromedio(), masVendido(), cantidadVendidaPorTipoExacta(),
+    ]);
+    return {
+      facturado: totales.facturado,
+      pedidos: totales.pedidos,
+      ticketPromedio: promedio.promedio,
+      masVendido: producto && {
+        id: String(producto.id),
+        nombre: producto.nombre,
+        tipo: mapearTipoProducto(producto.tipo),
+        unidades: producto.unidades,
+      },
+      cantidadPorTipo: cantidades.map((fila) => ({
+        tipo: mapearTipoProducto(fila.tipo),
+        unidades: fila.unidades,
+      })),
+    };
+  },
+
+  ventasVariedadAdmin: async (_parent, { variedad, despuesProductoId, limit }, contexto) => {
+    requerirAdminReportes(contexto);
+
+    let cursor = 0;
+    if (despuesProductoId != null) {
+      cursor = Number(despuesProductoId);
+      if (!/^[1-9]\d*$/.test(despuesProductoId) || !Number.isSafeInteger(cursor) || cursor > 2147483647) {
+        throw new GraphQLError('El identificador del producto no es válido.', {
+          extensions: { code: 'BAD_USER_INPUT' },
+        });
+      }
+    }
+    const limite = limit ?? 20;
+    if (!Number.isInteger(limite) || limite < 1 || limite > 100) {
+      throw new GraphQLError('El límite no es válido.', {
+        extensions: { code: 'BAD_USER_INPUT' },
+      });
+    }
+
+    const ventas = await ventasPorVariedadPaginadas(variedad, cursor, limite);
+    return ventas.map((venta) => ({
+      productoId: String(venta.producto_id),
+      variedad: venta.variedad,
+      nombre: venta.nombre,
+      unidades: venta.unidades,
+      total: venta.total,
+    }));
   },
 } satisfies QueryResolvers<ContextoGraphql>;

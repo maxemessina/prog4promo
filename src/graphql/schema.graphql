@@ -26,6 +26,16 @@ type Resena { id: ID!, autor: String!, texto: String!, puntaje: Int!, creadaEn: 
 type Usuario { id: ID!, usuario: String!, rol: Rol! }
 type ReporteOrigen { origen: String!, unidades: Int!, facturado: Int! }
 type DiagnosticoAdmin { mensaje: String!, version: String! }
+type ProductoMasVendidoAdmin { id: ID!, nombre: String!, tipo: TipoProducto!, unidades: String! }
+type CantidadPorTipoAdmin { tipo: TipoProducto!, unidades: String! }
+type ResumenVentasAdmin {
+  facturado: String!
+  pedidos: String!
+  ticketPromedio: String!
+  masVendido: ProductoMasVendidoAdmin
+  cantidadPorTipo: [CantidadPorTipoAdmin!]!
+}
+type VentaVariedadAdmin { productoId: ID!, variedad: String!, nombre: String!, unidades: String!, total: String! }
 input FiltroProductos { tipo: TipoProducto, origen: String, texto: String, precioMax: Int }
 input ItemPedidoInput { productoId: ID!, cantidad: Int! }
 input NuevoPedidoInput { mesaId: Int, items: [ItemPedidoInput!]! }
@@ -40,6 +50,8 @@ type Query {
   usuarios(limit: Int = 20): [Usuario!]!
   yo: Usuario
   diagnosticoAdmin: DiagnosticoAdmin!
+  resumenVentasAdmin: ResumenVentasAdmin!
+  ventasVariedadAdmin(variedad: String!, despuesProductoId: ID, limit: Int = 20): [VentaVariedadAdmin!]!
 }
 type Mutation {
   login(usuario: String!, contrasena: String!): Usuario!

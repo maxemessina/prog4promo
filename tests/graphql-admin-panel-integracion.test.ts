@@ -32,6 +32,7 @@ describe.skipIf(!habilitada)('TFGCO-17: panel administrativo con PostgreSQL aisl
   let conexion: PoolClient;
   let idSesion: string;
   let token: string;
+  let colaConsultas: Promise<void> = Promise.resolve();
 
   beforeAll(async () => {
     if (
@@ -54,9 +55,13 @@ describe.skipIf(!habilitada)('TFGCO-17: panel administrativo con PostgreSQL aisl
       .replaceAll('CREATE TABLE IF NOT EXISTS', 'CREATE TEMPORARY TABLE IF NOT EXISTS');
     await conexion.query(esquema);
     await conexion.query('SET search_path TO pg_temp');
+    // Las tablas temporales comparten una sola conexion, tambien en consultas paralelas.
     vi.mocked(db.query).mockImplementation(
-      <T extends QueryResultRow = QueryResultRow>(sql: string, parametros: unknown[] = []): Promise<QueryResult<T>> =>
-        conexion.query<T>(sql, parametros),
+      <T extends QueryResultRow = QueryResultRow>(sql: string, parametros: unknown[] = []): Promise<QueryResult<T>> => {
+        const resultado = colaConsultas.then(() => conexion.query<T>(sql, parametros));
+        colaConsultas = resultado.then(() => undefined, () => undefined);
+        return resultado;
+      },
     );
   });
 
@@ -272,6 +277,34 @@ describe.skipIf(!habilitada)('TFGCO-17: panel administrativo con PostgreSQL aisl
     expect(respuesta.body.errors).toBeUndefined();
     expect(respuesta.body.data.resumenVentasAdmin.masVendido).toEqual({
       id: '1', nombre: 'Cafe 01', tipo: 'EXPRESO', unidades: '2',
+    });
+  });
+
+  it('CA-7: conserva importes grandes y centavos sin perdida de precision', async () => {
+    await conexion.query(`
+      UPDATE pg_temp.pedido_items SET cantidad = 2147483647, precio_unitario = 99999999.99
+       WHERE producto_id = 1
+    `);
+    const respuesta = await ejecutar(
+      'query Ventas { ventasVariedadAdmin(variedad: "Brasil", limit: 1) { productoId unidades total } }',
+    );
+    expect(respuesta.body.errors).toBeUndefined();
+    expect(respuesta.body.data.ventasVariedadAdmin).toEqual([{
+      productoId: '1', unidades: '2147483647', total: '214748364678525163.53',
+    }]);
+    const resumen = await ejecutar(resumenQuery);
+    expect(resumen.body.errors).toBeUndefined();
+    expect(resumen.body.data.resumenVentasAdmin.cantidadPorTipo).toContainEqual({
+      tipo: 'EXPRESO', unidades: '2147483671',
+    });
+  });
+
+  it('CA-8: ordena las unidades numericamente, no como texto', async () => {
+    await conexion.query('UPDATE pg_temp.pedido_items SET cantidad = 100 WHERE producto_id = 26');
+    const respuesta = await ejecutar(resumenQuery);
+    expect(respuesta.body.errors).toBeUndefined();
+    expect(respuesta.body.data.resumenVentasAdmin.masVendido).toEqual({
+      id: '26', nombre: 'Cafe Colombia', tipo: 'FILTRADO', unidades: '100',
     });
   });
 });
