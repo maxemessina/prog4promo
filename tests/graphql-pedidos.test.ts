@@ -372,6 +372,52 @@ describe('API GraphQL de pedidos', () => {
     expect(response.body.data.pedido.items).toHaveLength(2);
   });
 
+  it('conserva ítems, precios y mesa al consultar la relación y cambiar el estado', async () => {
+    const id = await crearPedidoDirecto(4);
+    const campos = `id estado total items {
+      cantidad subtotal producto { id tipo nombre precio }
+    }`;
+    const consulta = await enviarConsultaAutenticada(
+      `query Pedido($id: ID!) {
+        pedido(id: $id) { ${campos} mesa { id numero pedidos(limit: 1) { ${campos} } } }
+      }`,
+      { id: String(id) },
+      'barista',
+    );
+
+    expect(consulta.body.errors).toBeUndefined();
+    const pedido = consulta.body.data.pedido;
+    expect(pedido.mesa.pedidos).toEqual([{
+      id: pedido.id,
+      estado: pedido.estado,
+      total: pedido.total,
+      items: pedido.items,
+    }]);
+    expect(pedido.items).toHaveLength(2);
+    expect(pedido.items[0].subtotal).toBe(14720);
+    expect(pedido.items[1].subtotal).toBe(2500);
+
+    const cambio = await request(app)
+      .post('/graphql')
+      .set('Cookie', `sid=${idSesion}`)
+      .set('X-CSRF-Token', tokenCsrf)
+      .send({
+        query: `mutation Cambiar($id: ID!) {
+          cambiarEstadoPedido(id: $id, estado: EN_PREPARACION) { ${campos} mesa { id numero } }
+        }`,
+        variables: { id: String(id) },
+      });
+
+    expect(cambio.body.errors).toBeUndefined();
+    expect(cambio.body.data.cambiarEstadoPedido).toEqual({
+      id: pedido.id,
+      estado: 'EN_PREPARACION',
+      total: pedido.total,
+      items: pedido.items,
+      mesa: { id: pedido.mesa.id, numero: pedido.mesa.numero },
+    });
+  });
+
   it('consulta públicamente un pedido de retiro por barra', async () => {
     const id = await crearPedidoDirecto(null);
 
