@@ -30,6 +30,7 @@ import {
 } from '../mapeadores/pedidos';
 import {
   autenticar,
+  cambiarPassword,
   cambiarRol as actualizarRol,
 } from '../../services/usuarios.service';
 import {
@@ -318,4 +319,31 @@ export const mutationResolvers = {
     return false;
   }
 },
+
+  cambiarMiContrasena: async (_parent, { nueva }, contexto) => {
+    const usuario = contexto.sesion?.usuario;
+    if (!usuario) {
+      throw new GraphQLError('Debés iniciar sesión para cambiar la contraseña', {
+        extensions: { code: 'UNAUTHENTICATED' },
+      });
+    }
+    if (usuario.rol !== 'admin') {
+      throw new GraphQLError('No tenés permisos para cambiar la contraseña', {
+        extensions: { code: 'FORBIDDEN' },
+      });
+    }
+    if (!nueva.trim()) {
+      throw new GraphQLError('La contraseña nueva no puede estar vacía', {
+        extensions: { code: 'BAD_USER_INPUT' },
+      });
+    }
+
+    const actualizado = await cambiarPassword(usuario.id, nueva);
+    if (!actualizado) {
+      throw new GraphQLError('El usuario no existe', {
+        extensions: { code: 'NOT_FOUND' },
+      });
+    }
+    return true;
+  },
 } satisfies MutationResolvers<ContextoGraphql>;

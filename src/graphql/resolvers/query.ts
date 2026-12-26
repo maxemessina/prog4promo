@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { NOTAS_ORIGEN } from '../../catalogo';
 import { listar as listarComentarios } from '../../services/comentarios.service';
 import { listar as listarUsuarios } from '../../services/usuarios.service';
+import { obtenerDiagnostico } from '../../services/diagnostico.service';
 import {
   listarFilasCola,
   listarFilasConRelaciones,
@@ -320,5 +321,20 @@ const usuarios = await listarUsuarios(limite);
       usuario: usuario.username,
       rol: usuario.rol.toUpperCase() as RolGraphql,
     };
+  },
+
+  diagnosticoAdmin: (_parent, _args, contexto) => {
+    const usuario = contexto.sesion?.usuario;
+    if (!usuario) {
+      throw new GraphQLError('Debés iniciar sesión para consultar el diagnóstico', {
+        extensions: { code: 'UNAUTHENTICATED' },
+      });
+    }
+    if (usuario.rol !== 'admin') {
+      throw new GraphQLError('No tenés permisos para consultar el diagnóstico', {
+        extensions: { code: 'FORBIDDEN' },
+      });
+    }
+    return obtenerDiagnostico();
   },
 } satisfies QueryResolvers<ContextoGraphql>;

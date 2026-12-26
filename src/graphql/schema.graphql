@@ -25,6 +25,7 @@ type Pedido {
 type Resena { id: ID!, autor: String!, texto: String!, puntaje: Int!, creadaEn: String! }
 type Usuario { id: ID!, usuario: String!, rol: Rol! }
 type ReporteOrigen { origen: String!, unidades: Int!, facturado: Int! }
+type DiagnosticoAdmin { mensaje: String!, version: String! }
 input FiltroProductos { tipo: TipoProducto, origen: String, texto: String, precioMax: Int }
 input ItemPedidoInput { productoId: ID!, cantidad: Int! }
 input NuevoPedidoInput { mesaId: Int, items: [ItemPedidoInput!]! }
@@ -38,6 +39,7 @@ type Query {
   reportePorOrigen(desde: String, hasta: String, limit: Int = 20): [ReporteOrigen!]!
   usuarios(limit: Int = 20): [Usuario!]!
   yo: Usuario
+  diagnosticoAdmin: DiagnosticoAdmin!
 }
 type Mutation {
   login(usuario: String!, contrasena: String!): Usuario!
@@ -47,4 +49,5 @@ type Mutation {
   crearResena(texto: String!, puntaje: Int!): Resena!
   cambiarRol(usuarioId: ID!, rol: Rol!): Usuario!
   probarConexion(host: String!): Boolean!
+  cambiarMiContrasena(nueva: String!): Boolean!
 }

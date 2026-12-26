@@ -17,6 +17,12 @@ export type Scalars = {
   Float: { input: number; output: number; }
 };
 
+export type DiagnosticoAdmin = {
+  __typename?: 'DiagnosticoAdmin';
+  mensaje: Scalars['String']['output'];
+  version: Scalars['String']['output'];
+};
+
 export enum EstadoPedido {
   Cancelado = 'CANCELADO',
   Entregado = 'ENTREGADO',
@@ -60,6 +66,7 @@ export type MesaPedidosArgs = {
 export type Mutation = {
   __typename?: 'Mutation';
   cambiarEstadoPedido: Pedido;
+  cambiarMiContrasena: Scalars['Boolean']['output'];
   cambiarRol: Usuario;
   crearPedido: Pedido;
   crearResena: Resena;
@@ -72,6 +79,11 @@ export type Mutation = {
 export type MutationCambiarEstadoPedidoArgs = {
   estado: EstadoPedido;
   id: Scalars['ID']['input'];
+};
+
+
+export type MutationCambiarMiContrasenaArgs = {
+  nueva: Scalars['String']['input'];
 };
 
 
@@ -131,6 +143,7 @@ export type Producto = {
 export type Query = {
   __typename?: 'Query';
   colaBarra: Array<Pedido>;
+  diagnosticoAdmin: DiagnosticoAdmin;
   pedido?: Maybe<Pedido>;
   pedidos: Array<Pedido>;
   producto?: Maybe<Producto>;
@@ -302,6 +315,7 @@ export type DirectiveResolverFn<TResult = Record<PropertyKey, never>, TParent = 
 /** Mapping between all available schema types and the resolvers types */
 export type ResolversTypes = {
   Boolean: ResolverTypeWrapper<Scalars['Boolean']['output']>;
+  DiagnosticoAdmin: ResolverTypeWrapper<DiagnosticoAdmin>;
   EstadoPedido: EstadoPedido;
   FiltroProductos: FiltroProductos;
   ID: ResolverTypeWrapper<Scalars['ID']['output']>;
@@ -326,6 +340,7 @@ export type ResolversTypes = {
 /** Mapping between all available schema types and the resolvers parents */
 export type ResolversParentTypes = {
   Boolean: Scalars['Boolean']['output'];
+  DiagnosticoAdmin: DiagnosticoAdmin;
   FiltroProductos: FiltroProductos;
   ID: Scalars['ID']['output'];
   Int: Scalars['Int']['output'];
@@ -344,6 +359,11 @@ export type ResolversParentTypes = {
   Variedad: Variedad;
 };
 
+export type DiagnosticoAdminResolvers<ContextType = ContextoGraphql, ParentType extends ResolversParentTypes['DiagnosticoAdmin'] = ResolversParentTypes['DiagnosticoAdmin']> = {
+  mensaje?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  version?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+};
+
 export type ItemPedidoResolvers<ContextType = ContextoGraphql, ParentType extends ResolversParentTypes['ItemPedido'] = ResolversParentTypes['ItemPedido']> = {
   cantidad?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
   producto?: Resolver<ResolversTypes['Producto'], ParentType, ContextType>;
@@ -358,6 +378,7 @@ export type MesaResolvers<ContextType = ContextoGraphql, ParentType extends Reso
 
 export type MutationResolvers<ContextType = ContextoGraphql, ParentType extends ResolversParentTypes['Mutation'] = ResolversParentTypes['Mutation']> = {
   cambiarEstadoPedido?: Resolver<ResolversTypes['Pedido'], ParentType, ContextType, RequireFields<MutationCambiarEstadoPedidoArgs, 'estado' | 'id'>>;
+  cambiarMiContrasena?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType, RequireFields<MutationCambiarMiContrasenaArgs, 'nueva'>>;
   cambiarRol?: Resolver<ResolversTypes['Usuario'], ParentType, ContextType, RequireFields<MutationCambiarRolArgs, 'rol' | 'usuarioId'>>;
   crearPedido?: Resolver<ResolversTypes['Pedido'], ParentType, ContextType, RequireFields<MutationCrearPedidoArgs, 'input'>>;
   crearResena?: Resolver<ResolversTypes['Resena'], ParentType, ContextType, RequireFields<MutationCrearResenaArgs, 'puntaje' | 'texto'>>;
@@ -387,6 +408,7 @@ export type ProductoResolvers<ContextType = ContextoGraphql, ParentType extends 
 
 export type QueryResolvers<ContextType = ContextoGraphql, ParentType extends ResolversParentTypes['Query'] = ResolversParentTypes['Query']> = {
   colaBarra?: Resolver<Array<ResolversTypes['Pedido']>, ParentType, ContextType, RequireFields<QueryColaBarraArgs, 'limit'>>;
+  diagnosticoAdmin?: Resolver<ResolversTypes['DiagnosticoAdmin'], ParentType, ContextType>;
   pedido?: Resolver<Maybe<ResolversTypes['Pedido']>, ParentType, ContextType, RequireFields<QueryPedidoArgs, 'id'>>;
   pedidos?: Resolver<Array<ResolversTypes['Pedido']>, ParentType, ContextType, RequireFields<QueryPedidosArgs, 'limit'>>;
   producto?: Resolver<Maybe<ResolversTypes['Producto']>, ParentType, ContextType, RequireFields<QueryProductoArgs, 'id'>>;
@@ -423,6 +445,7 @@ export type VariedadResolvers<ContextType = ContextoGraphql, ParentType extends 
 };
 
 export type Resolvers<ContextType = ContextoGraphql> = {
+  DiagnosticoAdmin?: DiagnosticoAdminResolvers<ContextType>;
   ItemPedido?: ItemPedidoResolvers<ContextType>;
   Mesa?: MesaResolvers<ContextType>;
   Mutation?: MutationResolvers<ContextType>;
