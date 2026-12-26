@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 type Modo = 'exito' | 'error' | 'falso';
-type Opciones = { body?: string; method?: string };
+type Opciones = { body?: string; method?: string; headers?: HeadersInit };
 type Operacion = { query: string; variables: Record<string, unknown> };
 type Respuesta = { ok: boolean; status: number; json: () => Promise<object> };
 
@@ -33,6 +33,7 @@ async function prepararPanel(opciones: {
   facturado?: string;
   ticketPromedio?: string;
   responderVentas?: (variables: Record<string, unknown>) => Promise<Respuesta>;
+  tokenCsrf?: 'exito' | 'error';
 } = {}) {
   const raiz = process.cwd();
   const html = readFileSync(path.join(raiz, 'src', 'public', 'admin.html'), 'utf8');
@@ -55,6 +56,7 @@ async function prepararPanel(opciones: {
 
   const fetch = vi.fn(async (url: string, opcionesFetch?: Opciones): Promise<Respuesta> => {
     if (url === '/api/csrf-token') return respuesta({ token: 'token-de-prueba' });
+    if (url === '/api/admin/imagenes') return respuesta({ url: '/uploads/prueba.png' });
     if (url !== '/graphql') {
       return respuesta({
         token: 'token-de-prueba', facturado: 0, pedidos: 0,
@@ -64,7 +66,10 @@ async function prepararPanel(opciones: {
     const operacion = leerOperacion(opcionesFetch?.body);
     operaciones.push(operacion);
     const { query, variables } = operacion;
-    if (query.includes('tokenCsrf')) return respuesta({ data: { tokenCsrf: 'token-de-prueba' } });
+    if (query.includes('tokenCsrf')) {
+      if (opciones.tokenCsrf === 'error') return respuesta({ errors: [{ message: 'No se pudo obtener el token.' }] });
+      return respuesta({ data: { tokenCsrf: 'token-graphql-prueba' } });
+    }
     if (query.includes('query Yo')) return respuesta({ data: { yo: { id: '1', usuario: 'admin', rol: 'ADMIN' } } });
     if (query.includes('cambiarMiContrasena')) {
       if (opciones.password === 'error') return respuesta({ errors: [{ message: 'Cambio rechazado' }] });
@@ -105,7 +110,7 @@ async function prepararPanel(opciones: {
 
   const ventana = { location: { search: '', pathname: '/admin.html' } };
   const contexto = {
-    window: ventana, document, fetch, Headers, Promise, URLSearchParams, console,
+    window: ventana, document, fetch, Headers, FileReader, Promise, URLSearchParams, console,
     setTimeout, clearTimeout, setInterval: vi.fn(() => 1), clearInterval: vi.fn(),
     alert: vi.fn(), confirm: vi.fn(() => false),
   };
@@ -280,6 +285,36 @@ describe('TFGCO-17 CA-11: resultados del panel con GraphQL', () => {
     await vi.waitFor(() => expect(document.querySelector('#reporte-feedback')?.textContent).toContain('Segunda pagina rechazada'));
     expect(document.querySelector('#tabla-ventas')?.textContent).toBe('');
     expect(document.querySelector('#reporte-feedback')?.classList.contains('is-error')).toBe(true);
+  });
+});
+
+describe('TFGCO-17 CA-14 y CA-16: bootstrap CSRF para subir imagenes', () => {
+  function seleccionarImagen() {
+    const base64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    const bytes = Uint8Array.from(atob(base64), (caracter) => caracter.charCodeAt(0));
+    const archivo = new File([bytes], 'prueba.png', { type: 'image/png' });
+    Object.defineProperty(input('#archivo-subida'), 'files', { configurable: true, value: [archivo] });
+  }
+
+  it('obtiene el token por GraphQL y lo envia a la subida REST', async () => {
+    const { fetch, operaciones } = await prepararPanel({ tokenCsrf: 'exito' });
+    seleccionarImagen();
+    enviar('#form-upload');
+    await vi.waitFor(() => expect(document.querySelector('#upload-feedback')?.classList.contains('is-ok')).toBe(true));
+    const subida = fetch.mock.calls.find(([url]) => url === '/api/admin/imagenes');
+    expect(operaciones.some((operacion) => operacion.query.includes('tokenCsrf'))).toBe(true);
+    expect(new Headers(subida?.[1]?.headers).get('X-CSRF-Token')).toBe('token-graphql-prueba');
+    expect(fetch.mock.calls.some(([url]) => url === '/api/csrf-token')).toBe(false);
+  });
+
+  it('no envia la imagen y muestra error si falla la obtencion del token', async () => {
+    const { fetch, operaciones } = await prepararPanel({ tokenCsrf: 'error' });
+    seleccionarImagen();
+    enviar('#form-upload');
+    await vi.waitFor(() => expect(document.querySelector('#upload-feedback')?.classList.contains('is-error')).toBe(true));
+    expect(operaciones.some((operacion) => operacion.query.includes('tokenCsrf'))).toBe(true);
+    expect(fetch.mock.calls.some(([url]) => url === '/api/admin/imagenes')).toBe(false);
+    expect(fetch.mock.calls.some(([url]) => url === '/api/csrf-token')).toBe(false);
   });
 });
 
