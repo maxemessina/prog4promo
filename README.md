@@ -52,7 +52,10 @@ requieren ADMIN. La segunda pagina por `despuesProductoId` y acepta limites de
 El panel ya usa GraphQL para esos reportes, el cambio de contraseña propia y
 el diagnóstico administrativo. Consulta todas las páginas de ventas y muestra
 los importes sin convertirlos a punto flotante. La gestión de productos y el
-token CSRF todavía conservan sus llamadas REST durante la migración.
+endpoint REST del token CSRF siguen disponibles durante la migración. El
+cliente compartido obtiene el token mediante `tokenCsrf` para mutaciones y
+subida de imágenes, y serializa estas operaciones para evitar reutilizar un
+token de un contexto de sesión anterior.
 
 Al modificar el SDL, ejecutar `npm run codegen` para regenerar los tipos de
 resolvers en `src/graphql/generated/resolvers-types.ts`; no editar ese archivo

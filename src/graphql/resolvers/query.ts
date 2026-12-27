@@ -2,6 +2,7 @@ import { GraphQLError } from 'graphql';
 import { z } from 'zod';
 
 import { NOTAS_ORIGEN } from '../../catalogo';
+import { emitirTokenCsrf } from '../../middleware/sesion';
 import { listar as listarComentarios } from '../../services/comentarios.service';
 import { listar as listarUsuarios } from '../../services/usuarios.service';
 import { obtenerDiagnostico } from '../../services/diagnostico.service';
@@ -79,6 +80,8 @@ const tipoProductoGraphql = {
   pasteleria: TipoProducto.Pasteleria,
 } as const;
 
+const tokensCsrfPorSolicitud = new WeakMap<ContextoGraphql, string>();
+
 function requerirAdminReportes(contexto: ContextoGraphql): void {
   const usuario = contexto.sesion?.usuario;
   if (!usuario) {
@@ -94,6 +97,16 @@ function requerirAdminReportes(contexto: ContextoGraphql): void {
 }
 
 export const queryResolvers = {
+  tokenCsrf: (_parent, _args, contexto) => {
+    contexto.res.set('Cache-Control', 'no-store');
+    let token = tokensCsrfPorSolicitud.get(contexto);
+    if (!token) {
+      token = emitirTokenCsrf(contexto.req, contexto.res);
+      tokensCsrfPorSolicitud.set(contexto, token);
+    }
+    return token;
+  },
+
   productos: async (_parent, { filtro, limit }) => {
     const limite = limit ?? 20;
 

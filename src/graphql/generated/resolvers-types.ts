@@ -165,6 +165,7 @@ export type Query = {
   reportePorOrigen: Array<ReporteOrigen>;
   resenas: Array<Resena>;
   resumenVentasAdmin: ResumenVentasAdmin;
+  tokenCsrf: Scalars['String']['output'];
   usuarios: Array<Usuario>;
   ventasVariedadAdmin: Array<VentaVariedadAdmin>;
   yo?: Maybe<Usuario>;
@@ -477,6 +478,7 @@ export type QueryResolvers<ContextType = ContextoGraphql, ParentType extends Res
   reportePorOrigen?: Resolver<Array<ResolversTypes['ReporteOrigen']>, ParentType, ContextType, RequireFields<QueryReportePorOrigenArgs, 'limit'>>;
   resenas?: Resolver<Array<ResolversTypes['Resena']>, ParentType, ContextType, RequireFields<QueryResenasArgs, 'limit'>>;
   resumenVentasAdmin?: Resolver<ResolversTypes['ResumenVentasAdmin'], ParentType, ContextType>;
+  tokenCsrf?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   usuarios?: Resolver<Array<ResolversTypes['Usuario']>, ParentType, ContextType, RequireFields<QueryUsuariosArgs, 'limit'>>;
   ventasVariedadAdmin?: Resolver<Array<ResolversTypes['VentaVariedadAdmin']>, ParentType, ContextType, RequireFields<QueryVentasVariedadAdminArgs, 'limit' | 'variedad'>>;
   yo?: Resolver<Maybe<ResolversTypes['Usuario']>, ParentType, ContextType>;

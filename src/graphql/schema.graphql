@@ -49,6 +49,7 @@ type Query {
   reportePorOrigen(desde: String, hasta: String, limit: Int = 20): [ReporteOrigen!]!
   usuarios(limit: Int = 20): [Usuario!]!
   yo: Usuario
+  tokenCsrf: String!
   diagnosticoAdmin: DiagnosticoAdmin!
   resumenVentasAdmin: ResumenVentasAdmin!
   ventasVariedadAdmin(variedad: String!, despuesProductoId: ID, limit: Int = 20): [VentaVariedadAdmin!]!

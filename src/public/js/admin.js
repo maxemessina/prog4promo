@@ -7,7 +7,6 @@
   var API = '/api';
   var usuario = null;
   var productosCache = {};
-  var solicitudToken = null;
   var versionResumen = 0;
   var versionVentas = 0;
   var versionDiagnostico = 0;
@@ -83,27 +82,19 @@
   function api(url, opciones) {
     var metodo = opciones && opciones.method;
     var requiereCsrf = ['POST', 'PUT', 'PATCH', 'DELETE'].indexOf(metodo) !== -1;
-    var peticion;
-    if (requiereCsrf) {
-      if (!solicitudToken) {
-        solicitudToken = fetch(API + '/csrf-token', { cache: 'no-store' }).then(function (res) {
-          if (!res.ok) throw new Error('No se pudo obtener el token CSRF.');
-          return res.json();
-        }).finally(function () { solicitudToken = null; });
-      }
-      peticion = solicitudToken.then(function (datos) {
+    function enviar(token) {
+      if (token) {
         var cabeceras = new Headers(opciones.headers || {});
-        cabeceras.set('X-CSRF-Token', datos.token);
-        return fetch(API + url, Object.assign({}, opciones, { headers: cabeceras }));
+        cabeceras.set('X-CSRF-Token', token);
+        opciones = Object.assign({}, opciones, { headers: cabeceras });
+      }
+      return fetch(API + url, opciones).then(function (res) {
+        return res.json().then(function (data) {
+          return { ok: res.ok, status: res.status, data: data };
+        });
       });
-    } else {
-      peticion = fetch(API + url, opciones);
     }
-    return peticion.then(function (res) {
-      return res.json().catch(function () { return {}; }).then(function (data) {
-        return { ok: res.ok, status: res.status, data: data };
-      });
-    });
+    return requiereCsrf ? window.conTokenCsrf(enviar) : enviar();
   }
 
   function postJSON(url, cuerpo) {
@@ -785,6 +776,8 @@
       $('#form-producto').reset();
       $('#producto-id').value = '';
       cargarProductos();
+    }).catch(function (error) {
+      feedback(caja, 'No se pudo guardar: ' + (error.message || 'error desconocido'), false);
     });
   }
 
@@ -797,6 +790,8 @@
     api('/admin/productos/' + id, { method: 'DELETE' }).then(function (resp) {
       if (!resp.ok) alert('No se pudo borrar: ' + (resp.data.error || 'error'));
       cargarProductos();
+    }).catch(function (error) {
+      alert('No se pudo borrar: ' + (error.message || 'error'));
     });
   }
 
@@ -829,9 +824,14 @@
           return;
         }
         feedback(caja, 'Archivo subido a ' + resp.data.url, true);
+      }).catch(function (error) {
+        feedback(caja, 'No se pudo subir: ' + (error.message || 'error desconocido'), false);
       });
     };
 
+    lector.onerror = function () {
+      feedback(caja, 'No se pudo leer el archivo.', false);
+    };
     lector.readAsDataURL(archivo);
   }
 
