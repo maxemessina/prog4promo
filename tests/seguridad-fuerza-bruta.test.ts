@@ -1,30 +1,19 @@
-/**
- * =============================================================================
- * BATERÍA DE TESTS DE SEGURIDAD — fuerza bruta (archivo aislado)
- * =============================================================================
- *
- * Este test va SOLO en su propio archivo a propósito: el rate limiting es un
- * contador en memoria del proceso de Node. Si compartiera proceso con los
- * demás tests de seguridad, el bloqueo por IP que se prueba acá terminaría
- * bloqueando los logins de esa misma suite (y los resultados serían
- * inconsistentes).
- *
- * node --test ejecuta cada archivo en un proceso separado, así que este
- * archivo tiene su propio estado de rate limiting.
- * =============================================================================
- */
-
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { agente, login, prepararBase, crearUsuarioDePrueba, limpiarDatosDePrueba } from './helpers';
+import {
+  agente,
+  login,
+  prepararBase,
+  crearUsuarioDePrueba,
+  limpiarDatosDePrueba,
+} from './helpers';
 
-describe('Seguridad · Fuerza bruta', () => {
+describe('Seguridad · Fuerza bruta (GraphQL)', () => {
   before(async () => {
     await prepararBase();
   });
 
   after(async () => {
-    // Borra los usuarios de prueba para no dejar basura en la base.
     await limpiarDatosDePrueba();
   });
 
@@ -33,36 +22,38 @@ describe('Seguridad · Fuerza bruta', () => {
 
     const INTENTOS = 10;
     let bloqueado = false;
-    let statusBloqueo = null;
+    let codigoBloqueo: string | null = null;
     const http = agente();
 
     for (let i = 0; i < INTENTOS; i++) {
       const res = await login(http, 'sec_brute', `intento-fallido-${i}`);
+      const codigo = res.body?.errors?.[0]?.extensions?.code ?? null;
 
-      if (res.status !== 401) {
+      if (codigo !== 'UNAUTHENTICATED') {
         bloqueado = true;
-        statusBloqueo = res.status;
+        codigoBloqueo = codigo;
         break;
       }
     }
 
     assert.ok(
       bloqueado,
-      `La API aceptó ${INTENTOS} intentos de login fallidos seguidos sin bloquear ni limitar nada ` +
-        '(fuerza bruta ilimitada). Aplicá rate limiting con express-rate-limit sobre /api/auth/login.'
+      `La API aceptó ${INTENTOS} intentos de login fallidos seguidos sin bloquear ni limitar nada.`,
     );
-    assert.ok(
-      statusBloqueo === 429,
-      `El bloqueo respondió ${statusBloqueo}; se espera 429 (Too Many Requests).`
+    assert.equal(
+      codigoBloqueo,
+      'TOO_MANY_REQUESTS',
+      `El bloqueo respondió ${codigoBloqueo}; se espera TOO_MANY_REQUESTS.`,
     );
   });
 
-  test('el login correcto sigue funcionando después de un bloqueo', async () => {
+  test('el login correcto responde adecuadamente bajo bloqueo activo', async () => {
     const res = await login(agente(), 'sec_brute', 'Sec_Clave_2024!');
+    const codigo = res.body?.errors?.[0]?.extensions?.code;
 
     assert.ok(
-      res.status === 200 || res.status === 429,
-      `El login con contraseña correcta respondió ${res.status}.`
+      res.body?.data?.login != null || codigo === 'TOO_MANY_REQUESTS',
+      `El login con contraseña correcta devolvió una respuesta inesperada: ${JSON.stringify(res.body)}`,
     );
   });
 });

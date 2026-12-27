@@ -58,6 +58,74 @@ describe('API GraphQL de catálogo', () => {
     });
   });
 
+  it('filtra productos por tipo', async () => {
+    const response = await request(app)
+      .post('/graphql')
+      .send({
+        query: `
+          query ProductosPorTipo {
+            productos(filtro: { tipo: PASTELERIA }) {
+              tipo
+            }
+          }
+        `,
+      });
+
+    expect(response.body.errors).toBeUndefined();
+    expect(response.body.data.productos.length).toBeGreaterThan(0);
+    expect(response.body.data.productos).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ tipo: 'PASTELERIA' }),
+      ]),
+    );
+    expect(response.body.data.productos.every(
+      (producto: { tipo: string }) => producto.tipo === 'PASTELERIA',
+    )).toBe(true);
+  });
+
+  it('filtra productos por origen', async () => {
+    const response = await request(app)
+      .post('/graphql')
+      .send({
+        query: `
+          query ProductosPorOrigen {
+            productos(filtro: { origen: "Brasil" }) {
+              variedad {
+                nombre
+              }
+            }
+          }
+        `,
+      });
+
+    expect(response.body.errors).toBeUndefined();
+    expect(response.body.data.productos.length).toBeGreaterThan(0);
+    expect(response.body.data.productos.every(
+      (producto: { variedad: { nombre: string } | null }) =>
+        producto.variedad?.nombre === 'Brasil',
+    )).toBe(true);
+  });
+
+  it('filtra productos por texto', async () => {
+    const response = await request(app)
+      .post('/graphql')
+      .send({
+        query: `
+          query ProductosPorTexto {
+            productos(filtro: { texto: "Muffin" }) {
+              nombre
+            }
+          }
+        `,
+      });
+
+    expect(response.body.errors).toBeUndefined();
+    expect(response.body.data.productos.length).toBeGreaterThan(0);
+    expect(response.body.data.productos.every(
+      (producto: { nombre: string }) => producto.nombre.includes('Muffin'),
+    )).toBe(true);
+  });
+
   it('devuelve null para un producto inexistente', async () => {
     const response = await request(app)
       .post('/graphql')

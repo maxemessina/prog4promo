@@ -17,11 +17,13 @@ const textoResena = `Resena de integracion ${identificador}`;
 const agente = request.agent(app);
 
 async function obtenerTokenCsrf(): Promise<string> {
-  const respuesta = await agente.get('/api/csrf-token');
+  const respuesta = await agente
+    .post('/graphql')
+    .send({ query: 'query TokenCsrf { tokenCsrf }' });
 
   expect(respuesta.status).toBe(200);
 
-  return respuesta.body.csrfToken ?? respuesta.body.token;
+  return respuesta.body.data.tokenCsrf;
 }
 
 describe('GraphQL - Integracion de reseñas con PostgreSQL', () => {

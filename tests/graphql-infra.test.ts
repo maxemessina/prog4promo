@@ -301,7 +301,7 @@ describe('Infraestructura GraphQL', () => {
     const dependencias = path.join(temporal, 'node_modules');
 
     try {
-      for (const directorio of ['src', 'tests', 'scripts']) {
+      for (const directorio of ['src', 'tests', 'scripts', 'frontend']) {
         cpSync(path.join(root, directorio), path.join(temporal, directorio), { recursive: true });
       }
       for (const archivo of ['package.json', 'tsconfig.json', 'codegen.ts', 'codegen.yml', 'codegen.yaml', 'codegen.json']) {

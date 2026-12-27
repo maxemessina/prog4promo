@@ -32,11 +32,11 @@ describe('Frontend público - CA-1: Operaciones centralizadas', () => {
         cache?: string;
       },
     ) => {
-      if (url === '/api/csrf-token') {
+      if (url === '/graphql' && JSON.parse(opciones?.body ?? '{}').query === 'query TokenCsrf { tokenCsrf }') {
         return {
           ok: true,
           status: 200,
-          json: async () => ({ token }),
+          json: async () => ({ data: { tokenCsrf: token } }),
         };
       }
 
@@ -74,7 +74,7 @@ describe('Frontend público - CA-1: Operaciones centralizadas', () => {
       ([url]) => url === '/graphql',
     );
 
-    expect(llamadasGraphql).toHaveLength(2);
+    expect(llamadasGraphql).toHaveLength(3);
 
     expect(JSON.parse(llamadasGraphql[0][1]?.body ?? '{}')).toMatchObject({
       query: consulta,
@@ -82,16 +82,22 @@ describe('Frontend público - CA-1: Operaciones centralizadas', () => {
     });
 
     expect(JSON.parse(llamadasGraphql[1][1]?.body ?? '{}')).toMatchObject({
+      query: 'query TokenCsrf { tokenCsrf }',
+      variables: {},
+    });
+
+    expect(JSON.parse(llamadasGraphql[2][1]?.body ?? '{}')).toMatchObject({
       query: mutacion,
       variables: variablesMutacion,
     });
 
     expect(fetchMock).toHaveBeenCalledWith(
-      '/api/csrf-token',
+      '/graphql',
       expect.objectContaining({ cache: 'no-store' }),
     );
+    expect(fetchMock.mock.calls.some(([url]) => url === '/api/csrf-token')).toBe(false);
 
-    const cabeceras = new Headers(llamadasGraphql[1][1]?.headers);
+    const cabeceras = new Headers(llamadasGraphql[2][1]?.headers);
 
     expect(cabeceras.get('X-CSRF-Token')).toBe(token);
   });

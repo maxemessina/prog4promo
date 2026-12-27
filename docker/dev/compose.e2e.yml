@@ -1,0 +1,43 @@
+
+services:
+  db-e2e:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: origen
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Falta POSTGRES_PASSWORD}"
+      POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+    volumes:
+      - datos_tfgco15_e2e:/var/lib/postgresql/data
+      - ../initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d origen"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app-e2e:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    depends_on:
+      db-e2e:
+        condition: service_healthy
+    environment:
+      NODE_ENV: test
+      PORT: 3000
+      DB_HOST: db-e2e
+      DB_PORT: 5432
+      DB_NAME: origen
+      DB_USER: origen_app
+      DB_PASSWORD: origen_app_2024
+      SESSION_SECRET: "${SESSION_SECRET:?Falta SESSION_SECRET}"
+      UPLOADS_DIR: /app/uploads
+    ports:
+      - "127.0.0.1:3101:3000"
+    volumes:
+      - uploads_tfgco15_e2e:/app/uploads
+
+volumes:
+  datos_tfgco15_e2e:
+  uploads_tfgco15_e2e:

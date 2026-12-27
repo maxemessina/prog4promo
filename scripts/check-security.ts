@@ -209,8 +209,8 @@ const CONTROLES: Control[] = [
     detalle:
       'El texto de las reseñas debe tener límite de longitud y control de formato antes de guardarlo.',
     tipo: 'presente',
-    archivos: ['src/routes/comentarios.routes.ts', 'src/services/comentarios.service.ts'],
-    patron: /longitud|maxlength|\.length|trim\s*\(|sanitiz|escap/i,
+    archivos: ['src/graphql/resolvers/mutation.ts', 'src/services/comentarios.service.ts'],
+    patron: /longitud|maxlength|\.length|trim\s*\(|sanitiz|escap|\.max\s*\(/i,
     critico: false,
   },
 
@@ -270,7 +270,7 @@ const CONTROLES: Control[] = [
     detalle:
       'Convertir y validar los parámetros de ruta (Number / parseInt + Number.isInteger) antes de usarlos.',
     tipo: 'presente',
-    archivos: ['src/routes', 'src/validacion.ts'],
+    archivos: ['src/routes', 'src/graphql/resolvers', 'src/graphql/validacion', 'src/validacion.ts'],
     patron: /Number\.isInteger|parseInt|Number\s*\(/,
     critico: true,
   },
@@ -371,7 +371,7 @@ const CONTROLES: Control[] = [
       'Aplicar rate limiting con express-rate-limit (ya instalado) sobre el endpoint de login, con límite por IP y por cuenta.',
     tipo: 'presente',
     archivos: ['src'],
-    patron: /express-rate-limit|rateLimit|rate_limit/i,
+    patron: /express-rate-limit|rateLimit|rate_limit|loginPermitido\s*\(/i,
     critico: true,
   },
   {
@@ -443,7 +443,7 @@ const CONTROLES: Control[] = [
     detalle:
       'Al cerrar sesión hay que borrar la sesión del almacén del servidor, no sólo la cookie del navegador.',
     tipo: 'presente',
-    archivos: ['src/routes/auth.routes.ts'],
+    archivos: ['src/graphql/resolvers/mutation.ts'],
     patron: /destruirSesion\s*\(|borrarSesion\s*\(|eliminarSesion\s*\(|sesiones\.delete\s*\(/,
     critico: true,
   },
@@ -454,7 +454,7 @@ const CONTROLES: Control[] = [
     detalle:
       'No distinguir entre "usuario inexistente" y "contraseña incorrecta": responder siempre lo mismo.',
     tipo: 'ausente',
-    archivos: ['src/routes/auth.routes.ts'],
+    archivos: ['src/graphql/resolvers/mutation.ts'],
     patron: /no existe en el sistema|La contraseña es incorrecta|contraseña incorrecta/i,
     critico: true,
   },
@@ -512,7 +512,7 @@ const CONTROLES: Control[] = [
     titulo: 'El comando se ejecuta sin shell y con argumentos separados',
     detalle: 'Usar spawn("ping", ["-c", "3", host], { shell: false }).',
     tipo: 'presente',
-    archivos: ['src/routes/admin.routes.ts'],
+    archivos: ['src/routes/admin.routes.ts', 'src/services/conexion.service.ts'],
     patron: /spawn\s*\(|execFile\s*\(/,
     critico: true,
   },
@@ -523,7 +523,7 @@ const CONTROLES: Control[] = [
     detalle:
       'Sólo se permite consultar a los servidores de proveedor conocidos: el resto se rechaza.',
     tipo: 'presente',
-    archivos: ['src/routes/admin.routes.ts'],
+    archivos: ['src/services/conexion.service.ts', 'src/graphql/resolvers/mutation.ts'],
     patron: /whitelist|lista blanca|permitidos|HOSTS|validos/i,
     critico: true,
   },
@@ -559,8 +559,8 @@ const CONTROLES: Control[] = [
     detalle:
       '/api/_diagnostico no puede quedar abierto a cualquiera: debe exigir sesión (y rol admin) o eliminarse.',
     tipo: 'presente',
-    archivos: ['src/routes/debug.routes.ts'],
-    patron: /requiereSesion|requiereRol/,
+    archivos: ['src/graphql/resolvers/query.ts'],
+    patron: /requiereSesion|requiereRol|usuario\.rol\s*!==\s*['"]admin['"]/,
     critico: true,
   },
   {
@@ -569,7 +569,7 @@ const CONTROLES: Control[] = [
     titulo: 'El diagnóstico no filtra variables de entorno',
     detalle: 'No devolver process.env completo ni credenciales en la respuesta.',
     tipo: 'ausente',
-    archivos: ['src/routes/debug.routes.ts'],
+    archivos: ['src/services/diagnostico.service.ts', 'src/graphql/resolvers/query.ts'],
     patron: /process\.env/,
     critico: true,
   },

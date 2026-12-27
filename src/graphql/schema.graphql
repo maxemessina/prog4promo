@@ -25,6 +25,39 @@ type Pedido {
 type Resena { id: ID!, autor: String!, texto: String!, puntaje: Int!, creadaEn: String! }
 type Usuario { id: ID!, usuario: String!, rol: Rol! }
 type ReporteOrigen { origen: String!, unidades: Int!, facturado: Int! }
+type DiagnosticoAdmin { mensaje: String!, version: String! }
+type ProductoMasVendidoAdmin { id: ID!, nombre: String!, tipo: TipoProducto!, unidades: String! }
+type CantidadPorTipoAdmin { tipo: TipoProducto!, unidades: String! }
+type ResumenVentasAdmin {
+  facturado: String!
+  pedidos: String!
+  ticketPromedio: String!
+  masVendido: ProductoMasVendidoAdmin
+  cantidadPorTipo: [CantidadPorTipoAdmin!]!
+}
+type ProductoAdministrable {
+  id: ID!
+  nombre: String!
+  tipo: TipoProducto!
+  variedad: String
+  tamanio: String
+  gramosCafe: Int
+  precioBase: String!
+  precioPorGramo: String!
+  descripcion: String!
+  precio: Int!
+}
+type VentaVariedadAdmin { productoId: ID!, variedad: String!, nombre: String!, unidades: String!, total: String! }
+input DatosProductoAdminInput {
+  nombre: String!
+  tipo: TipoProducto!
+  variedad: String
+  tamanio: String
+  gramosCafe: Int
+  precioBase: String!
+  precioPorGramo: String!
+  descripcion: String!
+}
 input FiltroProductos { tipo: TipoProducto, origen: String, texto: String, precioMax: Int }
 input ItemPedidoInput { productoId: ID!, cantidad: Int! }
 input NuevoPedidoInput { mesaId: Int, items: [ItemPedidoInput!]! }
@@ -33,11 +66,16 @@ type Query {
   producto(id: ID!): Producto
   pedido(id: ID!): Pedido
   pedidos(mesaId: Int, estado: EstadoPedido, limit: Int = 20): [Pedido!]!
-  colaBarra: [Pedido!]!
+  colaBarra(limit: Int = 20): [Pedido!]!
   resenas(limit: Int = 20): [Resena!]!
   reportePorOrigen(desde: String, hasta: String, limit: Int = 20): [ReporteOrigen!]!
   usuarios(limit: Int = 20): [Usuario!]!
   yo: Usuario
+  tokenCsrf: String!
+  diagnosticoAdmin: DiagnosticoAdmin!
+  productosAdmin(despuesId: ID, limit: Int = 20): [ProductoAdministrable!]!
+  resumenVentasAdmin: ResumenVentasAdmin!
+  ventasVariedadAdmin(variedad: String!, despuesProductoId: ID, limit: Int = 20): [VentaVariedadAdmin!]!
 }
 type Mutation {
   login(usuario: String!, contrasena: String!): Usuario!
@@ -47,4 +85,8 @@ type Mutation {
   crearResena(texto: String!, puntaje: Int!): Resena!
   cambiarRol(usuarioId: ID!, rol: Rol!): Usuario!
   probarConexion(host: String!): Boolean!
+  crearProductoAdmin(input: DatosProductoAdminInput!): ProductoAdministrable!
+  actualizarProductoAdmin(id: ID!, input: DatosProductoAdminInput!): ProductoAdministrable!
+  desactivarProductoAdmin(id: ID!): Boolean!
+  cambiarMiContrasena(nueva: String!): Boolean!
 }

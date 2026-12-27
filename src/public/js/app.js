@@ -461,10 +461,10 @@
     feedback.className = "form-feedback";
     feedback.textContent = "Publicando…";
 
-    var texto = $("#resena-texto").value.trim();
+    var texto = $("#resena-texto").value;
     var puntaje = Number($("#resena-calificacion").value);
 
-    if (!texto || !Number.isInteger(puntaje) || puntaje < 1 || puntaje > 5) {
+    if (!texto.trim() || !Number.isInteger(puntaje) || puntaje < 1 || puntaje > 5) {
       feedback.className = "form-feedback is-error";
       feedback.textContent = "Ingresá un comentario y una calificación válida.";
       return;

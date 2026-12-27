@@ -8,7 +8,7 @@ Conservar la sesion por cookie del TP4 para login, identidad y cierre de sesion.
 
 ```graphql
 type Usuario { id: ID!, usuario: String!, rol: Rol! }
-type Query { yo: Usuario }
+type Query { yo: Usuario, tokenCsrf: String! }
 type Mutation { login(usuario: String!, contrasena: String!): Usuario!, logout: Boolean! }
 ```
 
@@ -18,15 +18,25 @@ integracion HTTP/cookie para cada CA; errores internos son genericos.
 
 Para POST /graphql, la operacion seleccionada determina si debe verificarse
 CSRF: una mutacion conserva el control de origen y token del TP4, incluso
-para sesiones anonimas; una query no exige token. El token se obtiene de
-GET /api/csrf-token y puede enviarse en X-CSRF-Token junto con su cookie.
-La proteccion de Apollo para tipos de contenido y preflight se conserva:
-no sustituye la comprobacion del token y origen del TP4.
+para sesiones anonimas; una query no exige token. El cliente obtiene el token
+mediante `tokenCsrf` por POST /graphql y lo envia en X-CSRF-Token junto con
+su cookie. La emision, renovacion, concurrencia y proteccion de la respuesta
+siguen los CA-12 a CA-16 de la spec 36 `bootstrap-csrf`.
+
+Durante la transicion, GET /api/csrf-token permanece disponible para los
+consumidores que aun no migraron. No se retira hasta migrarlos y verificar
+sus reemplazos, conforme a la spec 37. La proteccion de Apollo para tipos de
+contenido y preflight se conserva: no sustituye la comprobacion del token y
+origen del TP4.
 
 ## ADDED Requirements
 
 ### Requirement: Sesion autenticada
 La API MUST reutilizar la sesion y conservar los controles de autenticacion existentes.
+
+El cliente MUST obtener el token mediante `tokenCsrf` conforme a la spec 36.
+Durante la transicion, GET /api/csrf-token MUST permanecer disponible para
+consumidores pendientes hasta cumplir las condiciones de retiro de la spec 37.
 
 #### Scenario: CA-1 Login y yo
 - **GIVEN** credenciales validas

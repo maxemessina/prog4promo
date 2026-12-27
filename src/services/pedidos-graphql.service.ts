@@ -1,5 +1,6 @@
 import { pool } from '../db';
-import { calcularPrecio } from '../catalogo';
+import { calcularPrecio, calcularPrecioGraphql, MAX_INT_GRAPHQL } from '../catalogo';
+import { calcularSubtotal } from './pedidos.service';
 import type {
   Numerico,
   Producto,
@@ -55,6 +56,7 @@ export interface ItemPedidoResultadoGraphql {
   producto_id: number;
   cantidad: number;
   precio_unitario: number;
+  subtotal: number;
   producto: ProductoConPrecio;
 }
 
@@ -154,7 +156,7 @@ export async function crearPedidoGraphql(
     )))];
 
     const productosResult = await conexion.query<Producto>(
-      'SELECT * FROM productos WHERE id = ANY($1::int[]) AND activo = true',
+      'SELECT * FROM productos WHERE id = ANY($1::int[]) AND activo = true ORDER BY id FOR SHARE',
       [ids],
     );
 
@@ -165,6 +167,9 @@ export async function crearPedidoGraphql(
     if (productosPorId.size !== ids.length) {
       throw validationError('Uno o más productos no existen o no están activos.');
     }
+
+    const limiteInt = BigInt(MAX_INT_GRAPHQL);
+    let totalExacto = 0n;
 
     const filas = input.items.map((item) => {
       const productoId =
@@ -177,17 +182,29 @@ export async function crearPedidoGraphql(
         throw validationError('El producto solicitado no existe o no está activo.');
       }
 
+      const precioUnitario = calcularPrecioGraphql(producto);
+      if (precioUnitario === null) {
+        throw validationError('El precio del producto no es representable para un pedido.');
+      }
+
+      const subtotal = BigInt(precioUnitario) * BigInt(item.cantidad);
+      if (subtotal < 0n || subtotal > limiteInt) {
+        throw validationError('El subtotal del pedido supera el límite permitido.');
+      }
+
+      totalExacto += subtotal;
+      if (totalExacto > limiteInt) {
+        throw validationError('El total del pedido supera el límite permitido.');
+      }
+
       return {
         productoId,
         cantidad: item.cantidad,
-        precioUnitario: calcularPrecio(producto),
+        precioUnitario,
       };
     });
 
-    const total = filas.reduce(
-      (acc, fila) => acc + fila.precioUnitario * fila.cantidad,
-      0,
-    );
+    const total = Number(totalExacto);
     const mesaTexto = mesa ? String(mesa.numero) : null;
 
     const pedidoResult = await conexion.query<PedidoPersistidoGraphql>(
@@ -264,6 +281,7 @@ export async function crearPedidoGraphql(
         producto_id: item.producto_id,
         cantidad: item.cantidad,
         precio_unitario: Number(item.precio_unitario),
+        subtotal: calcularSubtotal(item.cantidad, item.precio_unitario),
         producto,
       };
     });

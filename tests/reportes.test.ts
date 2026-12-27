@@ -1,72 +1,101 @@
 import { test, before, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { agente, prepararBase, postConToken, productoPorNombre } from './helpers';
+import {
+  agente,
+  crearUsuarioDePrueba,
+  graphql,
+  login,
+  prepararBase,
+  productoPorNombre,
+} from './helpers';
 
-describe('Reportes', () => {
+const QUERY_RESUMEN = `
+  query ResumenVentasAdmin {
+    resumenVentasAdmin {
+      facturado
+      pedidos
+      ticketPromedio
+      masVendido { id nombre unidades }
+      cantidadPorTipo { tipo unidades }
+    }
+  }
+`;
+
+describe('Reportes (GraphQL)', () => {
   before(async () => {
     await prepararBase();
+    await crearUsuarioDePrueba('func_admin_rep', 'Clave_Funcional_2024!', 'admin');
+    await crearUsuarioDePrueba('func_cliente_rep', 'Clave_Funcional_2024!', 'cliente');
   });
 
-  test('GET /api/reportes/facturacion devuelve el total facturado', async () => {
-    const res = await agente().get('/api/reportes/facturacion');
+  test('Query.resumenVentasAdmin devuelve el total facturado y pedidos', async () => {
+    const admin = agente();
+    await login(admin, 'func_admin_rep', 'Clave_Funcional_2024!');
+
+    const res = await graphql(admin, QUERY_RESUMEN);
     assert.equal(res.status, 200);
-    assert.equal(typeof Number(res.body.facturado), 'number');
-    assert.equal(typeof Number(res.body.pedidos), 'number');
+    assert.equal(res.body.errors, undefined);
+    assert.equal(typeof Number(res.body.data.resumenVentasAdmin.facturado), 'number');
+    assert.equal(typeof Number(res.body.data.resumenVentasAdmin.pedidos), 'number');
   });
 
   test('la facturación crece al crear un pedido', async () => {
     const brasil = await productoPorNombre('Espresso Pocillo Brasil'); // $5020
-    const antes = await agente().get('/api/reportes/facturacion');
+    const admin = agente();
+    await login(admin, 'func_admin_rep', 'Clave_Funcional_2024!');
+    const cliente = agente();
+    await login(cliente, 'func_cliente_rep', 'Clave_Funcional_2024!');
 
-    const pedido = await postConToken(agente(), '/api/pedidos', {
-      mesa: '9',
-      cliente: 'Test',
-      items: [{ productoId: brasil.id, cantidad: 2 }],
-    });
+    const antes = await graphql(admin, QUERY_RESUMEN);
 
-    assert.equal(pedido.status, 201, `el pedido no se creó (status ${pedido.status})`);
-    assert.equal(
-      Number(pedido.body.total),
-      5020 * 2,
-      `el total del pedido está mal calculado (${pedido.body.total})`
+    const pedido = await graphql(
+      cliente,
+      'mutation CrearPedido($input: NuevoPedidoInput!) { crearPedido(input: $input) { id total } }',
+      { input: { mesaId: 9, items: [{ productoId: String(brasil.id), cantidad: 2 }] } },
     );
 
-    const despues = await agente().get('/api/reportes/facturacion');
-    const antesTotal = Number(antes.body.facturado);
-    const despuesTotal = Number(despues.body.facturado);
+    assert.equal(pedido.status, 200);
+    assert.equal(pedido.body.errors, undefined);
+    assert.equal(pedido.body.data.crearPedido.total, 5020 * 2);
 
-    // Si la base tiene algún pedido corrupto (total `NaN`, typicalo de haber
-    // explotado la validación a mano antes de corregirla), cualquier `SUM`
-    // devuelve `NaN` y la comparación no tiene sentido. En ese caso el pedido
-    // que este test acaba de crear ya quedó verificado arriba.
-    // Para limpiar la base: `docker compose down -v && docker compose up -d`.
+    const despues = await graphql(admin, QUERY_RESUMEN);
+    const antesTotal = Number(antes.body.data.resumenVentasAdmin.facturado);
+    const despuesTotal = Number(despues.body.data.resumenVentasAdmin.facturado);
+
     if (!Number.isFinite(antesTotal) || !Number.isFinite(despuesTotal)) return;
 
     assert.ok(
       despuesTotal >= antesTotal + 5020 * 2,
-      'la facturación no puede bajar al crear un pedido'
+      'la facturación no puede bajar al crear un pedido',
     );
   });
 
-  test('GET /api/reportes/cantidad-vendida agrupa por tipo', async () => {
-    const res = await agente().get('/api/reportes/cantidad-vendida');
-    assert.equal(res.status, 200);
-    assert.equal(typeof res.body.cantidadVendida, 'object');
-  });
+  test('Query.resumenVentasAdmin agrupa cantidad vendida por tipo y devuelve más vendido', async () => {
+    const admin = agente();
+    await login(admin, 'func_admin_rep', 'Clave_Funcional_2024!');
 
-  test('GET /api/reportes/mas-vendido devuelve el producto más vendido', async () => {
-    const res = await agente().get('/api/reportes/mas-vendido');
+    const res = await graphql(admin, QUERY_RESUMEN);
     assert.equal(res.status, 200);
-    if (res.body.producto) {
-      assert.ok(res.body.producto.nombre);
-      assert.ok(Number(res.body.producto.unidades) >= 0);
+    assert.ok(Array.isArray(res.body.data.resumenVentasAdmin.cantidadPorTipo));
+    const mas = res.body.data.resumenVentasAdmin.masVendido;
+    if (mas) {
+      assert.ok(mas.nombre);
+      assert.ok(Number(mas.unidades) >= 0);
     }
   });
 
-  test('GET /api/reportes/ventas-por-variedad filtra por origen', async () => {
-    const res = await agente().get('/api/reportes/ventas-por-variedad?variedad=Brasil');
+  test('Query.ventasVariedadAdmin filtra por origen', async () => {
+    const admin = agente();
+    await login(admin, 'func_admin_rep', 'Clave_Funcional_2024!');
+
+    const res = await graphql(
+      admin,
+      'query Ventas($variedad: String!) { ventasVariedadAdmin(variedad: $variedad, limit: 100) { productoId variedad nombre unidades total } }',
+      { variedad: 'Brasil' },
+    );
     assert.equal(res.status, 200);
-    assert.ok(Array.isArray(res.body.ventas));
+    assert.equal(res.body.errors, undefined);
+    assert.ok(Array.isArray(res.body.data.ventasVariedadAdmin));
   });
 });
 

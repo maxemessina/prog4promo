@@ -49,12 +49,12 @@ describe('Batching HTTP GraphQL', () => {
 
   it('CA-2: procesa una operacion individual enviada como objeto', async () => {
     const agente = request.agent(app);
-    const csrf = await agente.get('/api/csrf-token');
+    const csrf = await agente.post('/graphql').send({ query: 'query TokenCsrf { tokenCsrf }' });
     expect(csrf.status).toBe(200);
-    expect(csrf.body.token).toMatch(/^[a-f0-9]{64}$/);
+    expect(csrf.body.data.tokenCsrf).toMatch(/^[a-f0-9]{64}$/);
 
     const response = await agente.post('/graphql')
-      .set('X-CSRF-Token', csrf.body.token)
+      .set('X-CSRF-Token', csrf.body.data.tokenCsrf)
       .send(mutacion);
 
     expect(response.status).toBe(200);

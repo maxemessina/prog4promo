@@ -1,0 +1,50 @@
+services:
+  db-test:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: origen_e2e
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - prog4promo_datos_test:/var/lib/postgresql/data
+      - ./docker/initdb/01-esquema.sql:/docker-entrypoint-initdb.d/01-esquema.sql:ro
+      - ./docker/initdb/02-usuario-aplicacion.sql:/docker-entrypoint-initdb.d/02-usuario-aplicacion.sql:ro
+      - ./docker/initdb/03-mesas.sql:/docker-entrypoint-initdb.d/03-mesas.sql:ro
+      - ./docker/e2e/04-permisos-e2e.sql:/docker-entrypoint-initdb.d/04-permisos-e2e.sql:ro
+    networks:
+      - red_origen_test
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d origen_e2e"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app-test:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    depends_on:
+      db-test:
+        condition: service_healthy
+    environment:
+      NODE_ENV: test
+      PORT: 3000
+      DB_HOST: db-test
+      DB_PORT: 5432
+      DB_NAME: origen_e2e
+      DB_USER: origen_app
+      DB_PASSWORD: origen_app_2024
+      SESSION_SECRET: ${SESSION_SECRET}
+      UPLOADS_DIR: /app/uploads
+      E2E_BASE_URL: http://localhost:3000
+      E2E_ALLOW_RESET: "true"
+    networks:
+      - red_origen_test
+    command: ["node", "--import", "tsx", "src/server.ts"]
+
+networks:
+  red_origen_test:
+    driver: bridge
+
+volumes:
+  prog4promo_datos_test:

@@ -2,15 +2,15 @@ import * as db from '../db';
 import type { Numerico } from '../tipos';
 
 export interface Facturacion {
-  facturado: Numerico;
-  pedidos: Numerico;
+  facturado: string;
+  pedidos: string;
 }
 
 export interface ProductoMasVendido {
   id: number;
   nombre: string;
   tipo: string;
-  unidades: Numerico;
+  unidades: string;
 }
 
 export interface VentaPorVariedad {
@@ -19,6 +19,27 @@ export interface VentaPorVariedad {
   unidades: Numerico;
   total: Numerico;
 }
+
+export interface VentaPorVariedadPaginada {
+  producto_id: number;
+  variedad: string;
+  nombre: string;
+  unidades: string;
+  total: string;
+}
+
+export interface CantidadPorTipo {
+  tipo: string;
+  unidades: string;
+}
+
+export interface ReporteOrigen {
+  origen: string;
+  unidades: number;
+  facturado: number;
+}
+
+const variedadesPermitidas = ['Brasil', 'Colombia', 'Etiopía'];
 
 /**
  * Servicio de reportes.
@@ -39,20 +60,25 @@ export interface VentaPorVariedad {
 /** Facturación total: suma de los totales de todos los pedidos. */
 export async function facturacion(): Promise<Facturacion> {
   const { rows } = await db.query<Facturacion>(
-    'SELECT COALESCE(SUM(total), 0) AS facturado, COUNT(*) AS pedidos FROM pedidos'
+    'SELECT COALESCE(SUM(total), 0)::text AS facturado, COUNT(*)::text AS pedidos FROM pedidos'
   );
   return rows[0];
 }
 
 /** Cantidad vendida por producto, agrupada por tipo. */
-export async function cantidadVendidaPorTipo(): Promise<Record<string, number>> {
-  const { rows } = await db.query<{ tipo: string; unidades: Numerico }>(
-    `SELECT pr.tipo, SUM(pi.cantidad) AS unidades
+export async function cantidadVendidaPorTipoExacta(): Promise<CantidadPorTipo[]> {
+  const { rows } = await db.query<CantidadPorTipo>(
+    `SELECT pr.tipo, SUM(pi.cantidad)::text AS unidades
        FROM pedido_items pi
        JOIN productos pr ON pr.id = pi.producto_id
       GROUP BY pr.tipo
-      ORDER BY unidades DESC`
+      ORDER BY SUM(pi.cantidad) DESC`
   );
+  return rows;
+}
+
+export async function cantidadVendidaPorTipo(): Promise<Record<string, number>> {
+  const rows = await cantidadVendidaPorTipoExacta();
   const resultado: Record<string, number> = {};
   for (const fila of rows) {
     resultado[fila.tipo] = Number(fila.unidades);
@@ -63,11 +89,11 @@ export async function cantidadVendidaPorTipo(): Promise<Record<string, number>> 
 /** Producto más vendido. */
 export async function masVendido(): Promise<ProductoMasVendido | null> {
   const { rows } = await db.query<ProductoMasVendido>(
-    `SELECT pr.id, pr.nombre, pr.tipo, SUM(pi.cantidad) AS unidades
+    `SELECT pr.id, pr.nombre, pr.tipo, SUM(pi.cantidad)::text AS unidades
        FROM pedido_items pi
        JOIN productos pr ON pr.id = pi.producto_id
       GROUP BY pr.id, pr.nombre, pr.tipo
-      ORDER BY unidades DESC
+      ORDER BY SUM(pi.cantidad) DESC, pr.id ASC
       LIMIT 1`
   );
   return rows[0] || null;
@@ -75,8 +101,6 @@ export async function masVendido(): Promise<ProductoMasVendido | null> {
 
 /** Ventas por origen (variedad). */
 export async function ventasPorVariedad(variedad: string): Promise<VentaPorVariedad[]> {
-  const variedadesPermitidas = ['Brasil', 'Colombia', 'Etiopía'];
-
   if (!variedadesPermitidas.includes(variedad)) {
     return [];
   }
@@ -93,10 +117,59 @@ export async function ventasPorVariedad(variedad: string): Promise<VentaPorVarie
   return rows;
 }
 
+export async function ventasPorVariedadPaginadas(
+  variedad: string,
+  despuesProductoId: number,
+  limite: number,
+): Promise<VentaPorVariedadPaginada[]> {
+  if (!variedadesPermitidas.includes(variedad)) {
+    return [];
+  }
+
+  const { rows } = await db.query<VentaPorVariedadPaginada>(
+    `SELECT pr.id AS producto_id, pr.variedad, pr.nombre,
+            SUM(pi.cantidad)::text AS unidades,
+            SUM(pi.cantidad * pi.precio_unitario)::text AS total
+       FROM pedido_items pi
+       JOIN productos pr ON pr.id = pi.producto_id
+      WHERE pr.variedad = $1 AND pr.id > $2
+      GROUP BY pr.id, pr.variedad, pr.nombre
+      ORDER BY pr.id
+      LIMIT $3`,
+    [variedad, despuesProductoId, limite],
+  );
+  return rows;
+}
+
 /** Ticket promedio por pedido. */
-export async function ticketPromedio(): Promise<{ promedio: Numerico }> {
-  const { rows } = await db.query<{ promedio: Numerico }>(
-    'SELECT COALESCE(AVG(total), 0) AS promedio FROM pedidos'
+export async function ticketPromedio(): Promise<{ promedio: string }> {
+  const { rows } = await db.query<{ promedio: string }>(
+    'SELECT COALESCE(AVG(total), 0)::text AS promedio FROM pedidos'
   );
   return rows[0];
+}
+/** Reporte de ventas agrupadas por origen dentro de un período. */
+export async function reportePorOrigen(
+  desde: string | null,
+  hasta: string | null,
+  limite: number,
+): Promise<ReporteOrigen[]> {
+  const { rows } = await db.query<ReporteOrigen>(
+    `SELECT
+       pr.variedad AS origen,
+       SUM(pi.cantidad)::int AS unidades,
+       ROUND(SUM(pi.cantidad * pi.precio_unitario))::int AS facturado
+     FROM pedido_items pi
+     JOIN pedidos p ON p.id = pi.pedido_id
+     JOIN productos pr ON pr.id = pi.producto_id
+     WHERE pr.variedad IS NOT NULL
+       AND ($1::date IS NULL OR p.creado_en >= $1::date)
+       AND ($2::date IS NULL OR p.creado_en < ($2::date + INTERVAL '1 day'))
+     GROUP BY pr.variedad
+     ORDER BY pr.variedad
+     LIMIT $3`,
+    [desde, hasta, limite],
+  );
+
+  return rows;
 }
