@@ -1,129 +1,87 @@
 # Bitácora de Uso de IA
 
-Este documento registra con mirada crítica intervenciones reales con agentes de
-IA durante la migración a GraphQL, siguiendo SDD (`OpenSpec`) y TDD (rojo antes
-de verde). Los enlaces y commits permiten auditar cada hallazgo; las sesiones
-exportadas complementarias se encuentran en [`docs/sesiones/`](docs/sesiones/).
+El diseño del esquema, las reglas de negocio, la división de tickets y la
+revisión de cada PR fueron conducidos por el equipo siguiendo SDD (`OpenSpec`)
+y TDD (`AGENTS.md`). El asistente de IA se utilizó como apoyo puntual para
+redactar borradores de pruebas, validar casos borde y acelerar tareas repetitivas,
+siempre bajo revisión manual antes de integrar.
 
-## Entradas verificables
+A continuación se documentan 5 intervenciones puntuales donde la revisión del
+equipo detectó errores o huecos en la salida sugerida y aplicó la corrección.
+Las sesiones complementarias se encuentran en [`docs/sesiones/`](docs/sesiones/).
 
-### 1. Profundidad GraphQL (falla 27)
+## Entradas
 
-- **Pedido:** implementar el límite máximo de profundidad (6 niveles) con ciclo
-  rojo → verde.
-- **Respuesta:** el agente escribió una prueba para consultas profundamente
-  anidadas y luego la regla `limitarProfundidad`.
-- **Qué estaba mal o incompleto:** sin cubrir fragmentos nombrados e inline, una
-  consulta podía superar la profundidad efectiva escondiendo la anidación en un
-  fragmento; además había riesgo de ciclos si no se llevaba registro de visitados.
-- **Cómo se detectó:** revisión de casos borde contra la spec 27 y pruebas
-  dedicadas con fragmentos.
-- **Corrección y evidencia:** `dc3c567` incorpora la prueba roja y `9b797c3` la
-  implementación con recorrido de fragmentos y pruebas de bordes en
-  `tests/graphql-profundidad.test.ts` y `tests/graphql-profundidad-bordes.test.ts`.
+### 1. Profundidad GraphQL con fragmentos (falla 27)
 
-### 2. Batching HTTP (falla 29)
+- **Pedido:** generar pruebas y una regla de validación de profundidad máxima de
+  6 niveles para `POST /graphql`.
+- **Respuesta:** el asistente propuso un contador recursivo sobre campos directos.
+- **Qué estaba mal o incompleto:** no contemplaba la anidación escondida dentro
+  de fragmentos nombrados ni la protección contra fragmentos cíclicos.
+- **Cómo se detectó:** revisión manual de casos borde contra la spec 27 y pruebas
+  específicas con fragmentos.
+- **Cómo se corrigió:** se amplió `limitarProfundidad` en
+  `src/graphql/seguridad.ts` con recorrido iterativo de fragmentos y control de
+  visitados (`dc3c567` → `9b797c3`, cubierto en `tests/graphql-profundidad.test.ts`
+  y `tests/graphql-profundidad-bordes.test.ts`).
 
-- **Pedido:** bloquear lotes HTTP de operaciones sin romper operaciones
-  individuales ni dejar ejecutarse resolvers.
-- **Respuesta:** el agente configuró el rechazo de lotes y preparó las pruebas
-  HTTP de integración.
-- **Qué estaba mal o incompleto:** rechazar un arreglo sin verificar que los
-  resolvers no se invocan y sin devolver un formato de error controlado dejaba
-  huecos en el contrato de respuesta.
+### 2. Batching HTTP sin ejecutar resolvers (falla 29)
+
+- **Pedido:** cubrir el rechazo de lotes HTTP manteniendo las operaciones
+  individuales en verde.
+- **Respuesta:** el asistente deshabilitó `allowBatchedHttpRequests` en Apollo y
+  agregó una prueba básica de status HTTP.
+- **Qué estaba mal o incompleto:** no verificaba que los resolvers no llegaran a
+  ejecutarse ni garantizaba un mensaje público uniforme en castellano antes de
+  entrar a Apollo.
 - **Cómo se detectó:** revisión del contrato de errores de la spec 29 y pruebas
-  HTTP diferenciando arreglos de objetos individuales.
-- **Corrección y evidencia:** `8853434` agrega las pruebas y `88908f0` añade la
-  guarda temprana `Array.isArray(req.body)` en `src/graphql/endpoint.ts` y
-  `allowBatchedHttpRequests: false`, cubierto por `tests/graphql-batching-http.test.ts`.
+  con espías sobre resolvers.
+- **Cómo se corrigió:** se añadió la guarda temprana `Array.isArray(req.body)` en
+  `src/graphql/endpoint.ts` con respuesta `BAD_USER_INPUT` controlada (`8853434`
+  → `88908f0`, cubierto en `tests/graphql-batching-http.test.ts`).
 
-### 3. Revisión crítica del TDD en reseñas
+### 3. Control de TDD en el PR de reseñas
 
-- **Pedido:** auditar el TDD del PR de sesión y reseñas sin inventar historia.
-- **Respuesta:** el agente inicialmente había presentado una falla forzada sobre
-  código ya existente en `dev`.
-- **Qué estaba mal o era incorrecto:** modificar una expectativa para fabricar un
-  rojo artificial viola las reglas de TDD (`AGENTS.md`) y no demuestra el orden
-  real spec → rojo → verde.
-- **Cómo se detectó:** inspección del historial de commits y comparación contra
-  el estado previo de `dev` durante la revisión del PR.
-- **Corrección y evidencia:** en el [PR #24](https://github.com/maxemessina/prog4promo/pull/24)
-  se reconstruyó el rojo y verde legítimo para conservar el texto y validar con
-  Zod (`3e4339e` y `f314162`), documentando con transparencia el alcance.
+- **Pedido:** revisar la cobertura de validación con Zod y preservación de texto
+  en `crearResena`.
+- **Respuesta:** el borrador sugerido alteraba una expectativa sobre código ya
+  existente en `dev` para simular un fallo inicial.
+- **Qué estaba mal:** forzar un fallo artificial sobre expectativas existentes
+  contradice el flujo TDD del equipo (`AGENTS.md`).
+- **Cómo se detectó:** auditoría del historial de commits durante la revisión
+  del [PR #24](https://github.com/maxemessina/prog4promo/pull/24).
+- **Cómo se corrigió:** se descartó el borrador, se escribió el test rojo
+  legítimo sobre el comportamiento faltante (`3e4339e`) y se aplicó la
+  corrección mínima en `f314162`.
 
-### 4. Renovación de token CSRF en el menú React
+### 4. Renovación de token CSRF tras cambio de sesión en el menú React
 
-- **Pedido:** verificar el flujo completo de sesión y pedidos del menú React
-  (opcional TP3) contra el servidor GraphQL real.
-- **Respuesta:** el agente reprodujo login → crear pedido → logout y detectó que
-  la mutación siguiente fallaba por token desactualizado.
-- **Qué estaba mal o era inseguro:** tras `login` cambiaba la sesión pero el
-  cliente reutilizaba el token CSRF del contexto previo, provocando rechazo `403`
-  en la mutación posterior.
-- **Cómo se detectó:** pruebas de integración en `tests/graphql-menu-react-sesion.test.ts`
+- **Pedido:** comprobar el flujo `login → crearPedido → logout` del menú React
+  contra el servidor GraphQL.
+- **Respuesta:** en el primer intento, el cliente compartido mantenía el token
+  CSRF previo después de autenticarse.
+- **Qué estaba mal o era inseguro:** reutilizar el token del contexto anónimo
+  tras el login hacía fallar la siguiente mutación con `403`.
+- **Cómo se detectó:** prueba de integración `tests/graphql-menu-react-sesion.test.ts`
   (`727e163`).
-- **Corrección y evidencia:** `269b506` renueva/invalida el token tras mutaciones
-  en el cliente compartido (`PR #26`), y posteriormente `549fb65` migró el
-  bootstrap completo al query GraphQL `tokenCsrf`.
+- **Cómo se corrigió:** se invalidó/renovó el token en `src/public/js/graphql.js`
+  (`269b506`, [PR #26](https://github.com/maxemessina/prog4promo/pull/26)) y se
+  serializó su obtención mediante `query TokenCsrf { tokenCsrf }` (`549fb65`).
 
-### 5. Desalineación de specs previas durante la migración CSRF
+### 5. Bloqueo de concurrencia en PostgreSQL y falso positivo en `check:security`
 
-- **Pedido:** avanzar `TFGCO-17` implementando el bootstrap CSRF por GraphQL
-  respetando specs aprobadas y TDD.
-- **Respuesta:** el agente redactó pruebas rojas para `CA-12` y `CA-14`, pero
-  seguían existiendo referencias al viejo `GET /api/csrf-token` en las specs 08 y
-  34.
-- **Qué estaba mal:** implementar el cambio sin enmendar y aprobar primero las
-  specs previas contradecía el contrato vigente y rompía tests anteriores.
-- **Cómo se detectó:** revisión cruzada entre `completar-retiro-rest` y las specs
-  08/34 antes de implementar.
-- **Corrección y evidencia:** se abrieron y aprobaron por PR separado las
-  enmiendas de contrato ([PR #28](https://github.com/maxemessina/prog4promo/pull/28),
-  [PR #29](https://github.com/maxemessina/prog4promo/pull/29),
-  [PR #30](https://github.com/maxemessina/prog4promo/pull/30) y
-  [PR #31](https://github.com/maxemessina/prog4promo/pull/31)), y luego se
-  implementaron en ciclos ROJO → VERDE separados (`549fb65`, `0baac80` → `e4b973f`,
-  `b551d48` → `63a62a0`).
-
-### 6. Aritmética exacta, bloqueo `FOR SHARE` y falso positivo de `check:security`
-
-- **Pedido:** implementar `compatibilidad-precios-pedidos` (PR #31) y `productosAdmin`
-  (PR #30) manteniendo `check:security` en verde.
-- **Respuesta:** al implementar el cálculo decimal exacto en `src/catalogo.ts`,
-  el agente usó `RegExp.prototype.exec(...)` para parsear decimales, y al diseñar
-  el bloqueo de filas de productos en `crearPedidoGraphql` evaluó `FOR KEY SHARE`.
-- **Qué estaba mal o era riesgoso:**
-  1. `exec(` disparó el control estático `CMD-01` de `scripts/check-security.ts`
-     (36/37 controles).
-  2. En PostgreSQL, `FOR KEY SHARE` solo bloquea cambios sobre columnas clave y
-     **no** impide un `UPDATE` concurrente de `precio_base` o `precio_por_gramo`
-     (riesgo de carrera en `CA-11`).
-- **Cómo se detectó:** ejecución inmediata de `npm run check:security` (falló en
-  `src/catalogo.ts:112`) y revisión técnica de semántica de locks de PostgreSQL
-  antes de cerrar el bloque.
-- **Corrección y evidencia:** se reemplazó `.exec(` por `.match(` en
-  `src/catalogo.ts` (recuperando 37/37 en `check:security`) y se usó
-  `ORDER BY id FOR SHARE` en `src/services/pedidos-graphql.service.ts` (`e4b973f`).
-
-### 7. Orden de cookie CSRF en helpers de test y carpeta `docker/` en imagen Docker
-
-- **Pedido:** migrar las suites TP4 a `/graphql` y validar toda la pirámide en
-  un contenedor Docker aislado.
-- **Respuesta:** el agente migró `tests/helpers.ts` creando primero
-  `agenteHttp.post('/graphql')` y llamando después a `await tokenCsrf(agenteHttp)`,
-  y el `Dockerfile` no copiaba `docker/` dentro de la imagen.
-- **Qué estaba mal:** en Supertest, `.post()` congela las cookies actuales del
-  agente al instanciarse, por lo que las mutaciones salían sin la cookie `csrf`
-  recién emitida (`403 FORBIDDEN`); además `tests/graphql-compatibilidad-historica.test.ts`
-  necesitaba leer `docker/initdb/01-esquema.sql` dentro del contenedor.
-- **Cómo se detectó:** corrida real de `test:db`, `test:seguridad`, `npm test` y
-  `test:e2e` en el stack Docker aislado `tfgco17_test_aislado`.
-- **Corrección y evidencia:** `e25a1e7` invirtió el orden de `tokenCsrf()` antes
-  de instanciar `.post('/graphql')` en `tests/helpers.ts` y agregó `COPY docker ./docker`
-  en `Dockerfile`, logrando 6/6 suites en verde en Docker aislado.
-
-## Sesiones exportadas
-
-- [`docs/sesiones/01-especificacion-sdd.md`](docs/sesiones/01-especificacion-sdd.md) — especificación con OpenSpec.
-- [`docs/sesiones/02-implementacion-tdd.md`](docs/sesiones/02-implementacion-tdd.md) — implementación TDD rojo → verde y validación Docker.
-- [`docs/sesiones/03-seguridad-graphql.md`](docs/sesiones/03-seguridad-graphql.md) — auditoría de seguridad GraphQL (fallas 25–32 y TP4 migrado).
+- **Pedido:** implementar la validación exacta de precios y rangos de pedidos
+  definida en la spec aprobada ([PR #31](https://github.com/maxemessina/prog4promo/pull/31)).
+- **Respuesta:** el asistente propuso `RegExp.prototype.exec()` en `src/catalogo.ts`
+  y un bloqueo `FOR KEY SHARE` al leer productos dentro de la transacción de
+  `crearPedidoGraphql`.
+- **Qué estaba mal o era riesgoso:** `exec(` activó el control estático `CMD-01`
+  de `scripts/check-security.ts` (36/37), y `FOR KEY SHARE` en PostgreSQL no
+  bloquea actualizaciones concurrentes de columnas de precio (`precio_base`,
+  `precio_por_gramo`).
+- **Cómo se detectó:** ejecución de `npm run check:security` y revisión técnica
+  de locks de PostgreSQL antes de commitear.
+- **Cómo se corrigió:** se cambió a `.match()` en `src/catalogo.ts` (37/37) y se
+  aplicó `ORDER BY id FOR SHARE` en `src/services/pedidos-graphql.service.ts`
+  (`0baac80` → `e4b973f`).

@@ -215,7 +215,7 @@ mutation ProbarConexion($host: String!) {
 | `CambiarMiContrasena` | `{"nueva":"<nueva-clave-de-prueba>"}` |
 | `ProbarConexion` | `{"host":"localhost"}` |
 
-### Entregables del TP Final y Video
+### Entregables del TP Final
 
 - **Reflexiones de seguridad (fallas 25–32):** [`SEGURIDAD-GRAPHQL.md`](SEGURIDAD-GRAPHQL.md)
 - **Comparativa REST vs GraphQL (medida en Chromium):** [`REST-VS-GRAPHQL.md`](REST-VS-GRAPHQL.md)
@@ -223,7 +223,6 @@ mutation ProbarConexion($host: String!) {
 - **Reglas para agentes y equipo:** [`AGENTS.md`](AGENTS.md)
 - **Sesiones exportadas (SDD, TDD y seguridad):** [`docs/sesiones/`](docs/sesiones/)
 - **Especificaciones OpenSpec:** [`openspec/changes/`](openspec/changes/)
-- **Video demostrativo (3 a 5 minutos — spec, rojo, verde y corrección de error del agente):** *(pendiente de subir: pegar URL aquí antes de la entrega final)*
 
 Las mutaciones modifican datos salvo la prueba de conexión; ejecutar ejemplos
 solo en un entorno aislado. El cambio de estado debe respetar la transición
@@ -320,8 +319,44 @@ docker compose -p origen-e2e -f docker-compose.test.yml exec app-test npm run te
 ```
 
 Las baterias funcional y de seguridad escriben en la base configurada. Ejecutar
-`npm test`, `npm run test:seguridad` y `npm run test:todo` solo con una base de
-prueba aislada y despues de verificar su destino.
+`npm run test:db`, `npm run test:seguridad` y `npm run test:todo` solo con una
+base de prueba aislada y despues de verificar su destino.
+
+#### Integración de DataLoader y panel con PostgreSQL
+
+`tests/graphql-loaders-db.test.ts` y `tests/graphql-admin-panel-integracion.test.ts`
+comprueban relaciones, conteo SQL para 1 y 20 pedidos, claves repetidas o
+ausentes, aislamiento entre usuarios y CRUD del panel contra PostgreSQL real.
+Requieren una base **descartable y vacía**, local, llamada `origen_tfgco17_test`;
+sin `TFGCO17_DB_INTEGRATION=true` se omiten para no tocar bases compartidas.
+
+```powershell
+$nombre = "tfgco17-test-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+$initdb = (Resolve-Path .\docker\initdb).Path
+docker run -d --rm --name $nombre -e POSTGRES_USER=tfgco17_test -e POSTGRES_PASSWORD=tfgco17_local_only -e POSTGRES_DB=origen_tfgco17_test -p '127.0.0.1::5432' --mount "type=bind,source=$initdb,target=/docker-entrypoint-initdb.d,readonly" postgres:16-alpine
+```
+
+Cuando `docker logs $nombre` indique `database system is ready to accept connections`
+por segunda vez:
+
+```powershell
+$puerto = (docker port $nombre 5432/tcp).Split(':')[-1]
+$env:DB_HOST = '127.0.0.1'
+$env:DB_PORT = $puerto
+$env:DB_NAME = 'origen_tfgco17_test'
+$env:DB_USER = 'tfgco17_test'
+$env:DB_PASSWORD = 'tfgco17_local_only'
+$env:SESSION_SECRET = 'tfgco17_session_local_only'
+$env:TFGCO17_DB_INTEGRATION = 'true'
+npx vitest run --maxWorkers=1 tests\graphql-loaders-db.test.ts
+npx vitest run --pool=threads --maxWorkers=1 tests\graphql-admin-panel-integracion.test.ts
+docker stop $nombre
+Remove-Item Env:\TFGCO17_DB_INTEGRATION, Env:\DB_HOST, Env:\DB_PORT, Env:\DB_NAME, Env:\DB_USER, Env:\DB_PASSWORD, Env:\SESSION_SECRET
+```
+
+El contenedor publica el puerto solo en localhost y `--rm` elimina su volumen
+anónimo al detenerlo. Las contraseñas anteriores son exclusivas de esta prueba
+descartable.
 
 #### Pruebas E2E aisladas
 
