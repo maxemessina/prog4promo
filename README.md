@@ -358,56 +358,6 @@ El contenedor publica el puerto solo en localhost y `--rm` elimina su volumen
 anónimo al detenerlo. Las contraseñas anteriores son exclusivas de esta prueba
 descartable.
 
-#### Integración de DataLoader y panel con PostgreSQL
-
-`tests/graphql-loaders-db.test.ts` comprueba las relaciones, el conteo SQL para
-1 y 20 pedidos, las claves repetidas o ausentes y el aislamiento entre usuarios
-contra PostgreSQL real. Es una prueba opcional que modifica datos: requiere
-una base **descartable y vacía**, local, llamada `origen_tfgco17_test`. Sin
-`TFGCO17_DB_INTEGRATION=true` se omite; nunca usar una base compartida.
-
-Con Docker y las dependencias de Node instaladas, abrir una ventana PowerShell
-nueva para esta prueba y, desde la raíz del proyecto, ejecutar:
-
-```powershell
-$nombre = "tfgco17-test-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
-$initdb = (Resolve-Path .\docker\initdb).Path
-docker run -d --rm --name $nombre -e POSTGRES_USER=tfgco17_test -e POSTGRES_PASSWORD=tfgco17_local_only -e POSTGRES_DB=origen_tfgco17_test -p '127.0.0.1::5432' --mount "type=bind,source=$initdb,target=/docker-entrypoint-initdb.d,readonly" postgres:16-alpine
-```
-
-Esperar a que termine la inicialización, verificable con:
-
-```powershell
-docker logs $nombre
-```
-
-Cuando el log indique `database system is ready to accept connections` **por
-segunda vez**, ejecutar:
-
-```powershell
-$puerto = (docker port $nombre 5432/tcp).Split(':')[-1]
-$env:DB_HOST = '127.0.0.1'
-$env:DB_PORT = $puerto
-$env:DB_NAME = 'origen_tfgco17_test'
-$env:DB_USER = 'tfgco17_test'
-$env:DB_PASSWORD = 'tfgco17_local_only'
-$env:SESSION_SECRET = 'tfgco17_session_local_only'
-$env:TFGCO17_DB_INTEGRATION = 'true'
-npx vitest run --maxWorkers=1 tests\graphql-loaders-db.test.ts
-npx vitest run --pool=threads --maxWorkers=1 tests\graphql-admin-panel-integracion.test.ts
-docker stop $nombre
-Remove-Item Env:\TFGCO17_DB_INTEGRATION, Env:\DB_HOST, Env:\DB_PORT, Env:\DB_NAME, Env:\DB_USER, Env:\DB_PASSWORD, Env:\SESSION_SECRET
-```
-
-El contenedor publica el puerto solo en localhost y `--rm` elimina su volumen
-anónimo al detenerlo. Las contraseñas anteriores son exclusivas de esta prueba
-descartable. Si se interrumpe la prueba, detener el contenedor indicado antes de
-terminar.
-
-Estas pruebas del panel están deshabilitadas sin `TFGCO17_DB_INTEGRATION=true`
-y usan tablas temporales en una conexión dedicada. Mientras las operaciones
-estén pendientes, sus pruebas fallan en rojo.
-
 #### Pruebas E2E aisladas
 
 Las pruebas E2E borran y recrean los datos de `origen_e2e` antes de cada caso.
