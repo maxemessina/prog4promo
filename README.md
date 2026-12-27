@@ -50,38 +50,45 @@ Las operaciones disponibles son:
 
 | Tipo | Operación | Uso |
 |---|---|---|
-| Query | `productos`, `producto` | Catálogo y filtros |
-| Query | `pedido`, `pedidos`, `colaBarra` | Pedidos y cola |
-| Query | `resenas` | Reseñas |
-| Query | `reportePorOrigen`, `usuarios` | Reportes y usuarios |
-| Query | `yo` | Usuario de la sesión actual o `null` |
-| Mutation | `login`, `logout` | Inicio y cierre de sesión |
-| Mutation | `crearPedido`, `cambiarEstadoPedido` | Creación y cambio de estado |
-| Mutation | `crearResena` | Crear una reseña |
-| Mutation | `cambiarRol`, `probarConexion` | Administración |
+| Query | `productos`, `producto` | Catálogo público y filtros parametrizados |
+| Query | `pedido`, `pedidos`, `colaBarra` | Pedidos y cola de la barra |
+| Query | `resenas` | Reseñas públicas |
+| Query | `reportePorOrigen`, `usuarios` | Reporte por origen y listado de usuarios (`ADMIN`) |
+| Query | `productosAdmin`, `resumenVentasAdmin`, `ventasVariedadAdmin`, `diagnosticoAdmin` | Gestión y reportes del panel administrativo (`ADMIN`) |
+| Query | `yo`, `tokenCsrf` | Usuario de la sesión actual (`null` si anónimo) y bootstrap CSRF |
+| Mutation | `login`, `logout` | Inicio y cierre de sesión con cookie |
+| Mutation | `crearPedido`, `cambiarEstadoPedido` | Creación y avance de estado de pedidos |
+| Mutation | `crearResena` | Crear una reseña (usuario logueado) |
+| Mutation | `crearProductoAdmin`, `actualizarProductoAdmin`, `desactivarProductoAdmin` | Alta, edición y baja lógica de productos (`ADMIN`) |
+| Mutation | `cambiarRol`, `cambiarMiContrasena`, `probarConexion` | Administración segura (`ADMIN`) |
 
 Las operaciones y relaciones protegidas comprueban la sesión y el rol en sus
-resolvers; por ejemplo, `Mesa.pedidos` requiere mozo, barista o admin. El
-frontend todavía utiliza algunas rutas REST; no deben retirarse hasta migrar
-y probar sus clientes.
+resolvers; por ejemplo, `Mesa.pedidos` requiere `MOZO`, `BARISTA` o `ADMIN`.
+Toda la API funcional vive en `POST /graphql`; bajo `/api/*` únicamente se
+conservan `GET /api/salud` (healthcheck) y `POST /api/admin/imagenes` (subida
+de imágenes del panel con sesión, rol `ADMIN`, CSRF y validación de tipo/tamaño).
 
 #### Ejemplos con operaciones nombradas y variables
 
-Estos ejemplos corresponden al SDL de esta rama. Enviar por `POST /graphql`
-un objeto JSON con `query`, `operationName` y `variables`; elegir una sola
-operación del bloque por solicitud. Los IDs son ejemplos: deben reemplazarse
-por registros existentes de una base de prueba aislada.
+Estos ejemplos corresponden al SDL final (`src/graphql/schema.graphql`). Enviar
+por `POST /graphql` un objeto JSON con `query`, `operationName` y `variables`;
+elegir una sola operación del bloque por solicitud. Los IDs son ejemplos: deben
+reemplazarse por registros existentes de una base de prueba aislada.
 
-Las mutaciones requieren cookie y token CSRF vigente. En esta versión el
-token se obtiene con `GET /api/csrf-token` y se envía en `X-CSRF-Token`,
-conservando las cookies; después de iniciar o cerrar sesión hay que obtener
-uno nuevo. No publicar contraseñas, cookies ni tokens en capturas o logs.
-Las operaciones administrativas requieren ADMIN; la cola admite BARISTA o
-ADMIN, y la lista de pedidos admite MOZO, BARISTA o ADMIN. Crear pedidos
-requiere CLIENTE, MOZO o ADMIN; cambiar estados requiere BARISTA o ADMIN.
-Crear una reseña requiere sesión.
+Las mutaciones requieren cookie y token CSRF vigente. El token se obtiene
+mediante `query TokenCsrf { tokenCsrf }` en `POST /graphql` y se envía en la
+cabecera `X-CSRF-Token`, conservando las cookies; después de iniciar o cerrar
+sesión hay que obtener uno nuevo. No publicar contraseñas, cookies ni tokens en
+capturas o logs. Las operaciones administrativas requieren `ADMIN`; la cola
+admite `BARISTA` o `ADMIN`, y la lista de pedidos admite `MOZO`, `BARISTA` o
+`ADMIN`. Crear pedidos requiere `CLIENTE`, `MOZO` o `ADMIN`; cambiar estados
+requiere `BARISTA` o `ADMIN`. Crear una reseña requiere sesión.
 
 ```graphql
+query TokenCsrf {
+  tokenCsrf
+}
+
 query Productos($filtro: FiltroProductos, $limit: Int) {
   productos(filtro: $filtro, limit: $limit) { id nombre tipo precio }
 }
@@ -99,7 +106,7 @@ query Pedidos($limit: Int) {
 }
 
 query ColaBarra($limit: Int) {
-  colaBarra(limit: $limit) { id estado total }
+  colaBarra(limit: $limit) { id estado total items { cantidad producto { nombre } } }
 }
 
 query Resenas($limit: Int) {
@@ -114,6 +121,30 @@ query ReportePorOrigen($desde: String, $hasta: String, $limit: Int) {
 
 query Usuarios($limit: Int) {
   usuarios(limit: $limit) { id usuario rol }
+}
+
+query ProductosAdmin($despuesId: ID, $limit: Int) {
+  productosAdmin(despuesId: $despuesId, limit: $limit) {
+    id nombre tipo variedad tamanio gramosCafe precioBase precioPorGramo descripcion precio
+  }
+}
+
+query ResumenVentasAdmin {
+  resumenVentasAdmin {
+    facturado pedidos ticketPromedio
+    masVendido { id nombre tipo unidades }
+    cantidadPorTipo { tipo unidades }
+  }
+}
+
+query VentasVariedadAdmin($variedad: String!, $despuesProductoId: ID, $limit: Int) {
+  ventasVariedadAdmin(variedad: $variedad, despuesProductoId: $despuesProductoId, limit: $limit) {
+    productoId variedad nombre unidades total
+  }
+}
+
+query DiagnosticoAdmin {
+  diagnosticoAdmin { mensaje version }
 }
 
 query Yo {
@@ -140,8 +171,24 @@ mutation CrearResena($texto: String!, $puntaje: Int!) {
   crearResena(texto: $texto, puntaje: $puntaje) { id texto puntaje }
 }
 
+mutation CrearProductoAdmin($input: DatosProductoAdminInput!) {
+  crearProductoAdmin(input: $input) { id nombre precio }
+}
+
+mutation ActualizarProductoAdmin($id: ID!, $input: DatosProductoAdminInput!) {
+  actualizarProductoAdmin(id: $id, input: $input) { id nombre precio }
+}
+
+mutation DesactivarProductoAdmin($id: ID!) {
+  desactivarProductoAdmin(id: $id)
+}
+
 mutation CambiarRol($usuarioId: ID!, $rol: Rol!) {
   cambiarRol(usuarioId: $usuarioId, rol: $rol) { id usuario rol }
+}
+
+mutation CambiarMiContrasena($nueva: String!) {
+  cambiarMiContrasena(nueva: $nueva)
 }
 
 mutation ProbarConexion($host: String!) {
@@ -151,17 +198,32 @@ mutation ProbarConexion($host: String!) {
 
 | `operationName` | Ejemplo de `variables` |
 |---|---|
+| `TokenCsrf`, `Yo`, `Logout`, `ResumenVentasAdmin`, `DiagnosticoAdmin` | `{}` |
 | `Productos` | `{"filtro":{"tipo":"EXPRESO"},"limit":20}` |
-| `Producto`, `Pedido` | `{"id":"1"}` |
+| `Producto`, `Pedido`, `DesactivarProductoAdmin` | `{"id":"1"}` |
 | `Pedidos`, `ColaBarra`, `Resenas`, `Usuarios` | `{"limit":20}` |
+| `ProductosAdmin` | `{"despuesId":null,"limit":20}` |
 | `ReportePorOrigen` | `{"desde":"2026-01-01","hasta":"2026-12-31","limit":20}` |
-| `Yo`, `Logout` | `{}` |
+| `VentasVariedadAdmin` | `{"variedad":"Brasil","despuesProductoId":null,"limit":20}` |
 | `Login` | `{"usuario":"<usuario-de-prueba>","contrasena":"<contrasena-de-prueba>"}` |
 | `CrearPedido` | `{"input":{"mesaId":1,"items":[{"productoId":"1","cantidad":1}]}}` |
 | `CambiarEstadoPedido` | `{"id":"1","estado":"EN_PREPARACION"}` |
 | `CrearResena` | `{"texto":"Muy buen café","puntaje":5}` |
+| `CrearProductoAdmin` | `{"input":{"nombre":"Café nuevo","tipo":"EXPRESO","variedad":"Colombia","tamanio":"Mediano","gramosCafe":27,"precioBase":"2500.00","precioPorGramo":"180.00","descripcion":"Nota cítrica"}}` |
+| `ActualizarProductoAdmin` | `{"id":"1","input":{"nombre":"Café editado","tipo":"EXPRESO","variedad":"Colombia","tamanio":"Mediano","gramosCafe":27,"precioBase":"2500.00","precioPorGramo":"180.00","descripcion":"Editado"}}` |
 | `CambiarRol` | `{"usuarioId":"2","rol":"CLIENTE"}` |
+| `CambiarMiContrasena` | `{"nueva":"<nueva-clave-de-prueba>"}` |
 | `ProbarConexion` | `{"host":"localhost"}` |
+
+### Entregables del TP Final y Video
+
+- **Reflexiones de seguridad (fallas 25–32):** [`SEGURIDAD-GRAPHQL.md`](SEGURIDAD-GRAPHQL.md)
+- **Comparativa REST vs GraphQL (medida en Chromium):** [`REST-VS-GRAPHQL.md`](REST-VS-GRAPHQL.md)
+- **Bitácora crítica de uso de IA:** [`USO-DE-IA.md`](USO-DE-IA.md)
+- **Reglas para agentes y equipo:** [`AGENTS.md`](AGENTS.md)
+- **Sesiones exportadas (SDD, TDD y seguridad):** [`docs/sesiones/`](docs/sesiones/)
+- **Especificaciones OpenSpec:** [`openspec/changes/`](openspec/changes/)
+- **Video demostrativo (3 a 5 minutos — spec, rojo, verde y corrección de error del agente):** *(pendiente de subir: pegar URL aquí antes de la entrega final)*
 
 Las mutaciones modifican datos salvo la prueba de conexión; ejecutar ejemplos
 solo en un entorno aislado. El cambio de estado debe respetar la transición
@@ -240,12 +302,15 @@ docker compose restart app
 
 Hay **dos baterías**, y conviene entender la diferencia:
 
-| Comando | Qué mide | Al empezar | Al terminar |
-|---|---|---|---|
-| `npm test` | Funcionales, GraphQL y frontend | ✔ en verde | ✔ en verde |
-| `npm run test:seguridad` | **Seguridad**: comprueba que las fallas estén corregidas | ✘ en rojo | ✔ en verde |
-| `npm run test:graphql` | Infraestructura y seguridad GraphQL actuales | — | — |
-| `npm run test:todo` | `npm test`, seguridad y E2E | — | — |
+| Comando | Qué cubre | Requiere Docker |
+|---|---|---|
+| `npm test` | Unitarios, resolvers, integración HTTP sin DB y frontend (`test:graphql` + `test:frontend`) | No |
+| `npm run test:db` | Funcionales TP4 migrados a GraphQL + integración GraphQL contra PostgreSQL | Sí (base aislada) |
+| `npm run test:seguridad:graphql` | Batería GraphQL fallas 25–32, CSRF, rate limit y retiro REST | No |
+| `npm run test:seguridad` | Batería TP4 migrada a GraphQL (1–24) + `test:seguridad:graphql` (25–32) | Sí (base aislada) |
+| `npm run check:security` | Checklist estático de seguridad (37/37 controles críticos) | No |
+| `npm run test:e2e` | Recorridos Playwright en Chromium con `resetearE2E` y `sembrarE2E` | Sí (`docker-compose.test.yml`) |
+| `npm run codegen` / `npm run typecheck` | Generación de tipos de resolvers desde SDL (sin `any`) y chequeo TypeScript `strict` | No |
 
 ```bash
 docker compose -p origen-e2e -f docker-compose.test.yml exec app-test npm test
@@ -348,31 +413,24 @@ cafeteria-origen/
 
 ---
 
-## 4. API
+## 4. API final
+
+Toda la API de negocio se sirve por **`POST /graphql`** (esquema completo en
+[`src/graphql/schema.graphql`](src/graphql/schema.graphql)). Las rutas REST
+funcionales del TP4 fueron retiradas; únicamente permanecen las dos excepciones
+previstas en el enunciado:
 
 | Método | Ruta | Descripción |
 |---|---|---|
-| GET | `/api/productos?tipo=&variedad=&q=` | Catálogo con filtros |
-| GET | `/api/productos/variedades` | Orígenes disponibles |
-| GET | `/api/productos/:id` | Un producto |
-| POST | `/api/pedidos` | Crear pedido (devuelve el total) |
-| GET | `/api/pedidos?mesa=` | Pedidos de todas las mesas |
-| GET | `/api/pedidos/:id` | Pedido con sus items |
-| PATCH | `/api/pedidos/:id/estado` | Cambiar estado |
-| GET | `/api/reportes/facturacion` | Total facturado |
-| GET | `/api/reportes/cantidad-vendida` | Unidades por tipo |
-| GET | `/api/reportes/mas-vendido` | Producto más vendido |
-| GET | `/api/reportes/ticket-promedio` | Ticket promedio |
-| GET | `/api/reportes/ventas-por-variedad?variedad=` | Ventas por origen |
-| GET | `/api/comentarios` · POST `/api/comentarios` | Reseñas |
-| POST | `/api/auth/login` · `/api/auth/logout` · GET `/api/auth/yo` | Sesión |
-| — | `/api/admin/*` | Panel (usuarios, productos, conexión, subida de archivos) |
-| GET | `/api/_diagnostico` | Diagnóstico del servidor |
+| `POST` | `/graphql` | Único endpoint GraphQL (catálogo, pedidos, cola, reseñas, sesión, administración y bootstrap `tokenCsrf`) |
+| `GET` | `/api/salud` | Healthcheck de Docker |
+| `POST` | `/api/admin/imagenes` | Subida de imágenes del panel (sesión, rol `ADMIN`, CSRF, validación de extensión/magic numbers y 700 KB máx.) |
 
-Para las solicitudes POST, PUT, PATCH y DELETE de la API, obtené un token con
-`GET /api/csrf-token` y envialo en `X-CSRF-Token` o `_csrf`, conservando las
-cookies. Después de iniciar o cerrar sesión, obtené un token nuevo. El sitio web
-lo hace automáticamente.
+Para mutaciones GraphQL y subida de imágenes, obtener el token CSRF con
+`query TokenCsrf { tokenCsrf }` en `POST /graphql` y enviarlo en la cabecera
+`X-CSRF-Token`, conservando las cookies. Después de iniciar o cerrar sesión,
+obtener un token nuevo. El módulo cliente único `src/public/js/graphql.js` lo
+gestiona automáticamente.
 
 ### Reglas de negocio
 
