@@ -14,7 +14,7 @@ vi.mock('../src/graphql/resolvers/mutation', async (importOriginal) => {
 describe('CA-5: CSRF con operaciones persistidas', () => {
   it('vuelve a validar el token al ejecutar una mutacion persistida', async () => {
     const agente = request.agent(app);
-    const csrf = await agente.get('/api/csrf-token');
+    const csrf = await agente.post('/graphql').send({ query: 'query TokenCsrf { tokenCsrf }' });
     expect(csrf.status).toBe(200);
     const query = 'mutation Persistida { logout }';
     const extensions = {
@@ -22,7 +22,7 @@ describe('CA-5: CSRF con operaciones persistidas', () => {
     };
 
     const primera = await agente.post('/graphql')
-      .set('X-CSRF-Token', csrf.body.token)
+      .set('X-CSRF-Token', csrf.body.data.tokenCsrf)
       .send({ query, operationName: 'Persistida', extensions });
     expect(primera.body.errors).toBeUndefined();
     expect(primera.body.data).toEqual({ logout: true });

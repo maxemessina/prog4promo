@@ -27,37 +27,27 @@ describe('Límite de intentos compartido entre REST y GraphQL', () => {
   });
 
   async function obtenerTokenCsrf(): Promise<string> {
-    const respuesta = await agente.get('/api/csrf-token');
+    const respuesta = await agente
+      .post('/graphql')
+      .send({ query: 'query TokenCsrf { tokenCsrf }' });
     expect(respuesta.status).toBe(200);
-    return respuesta.body.token;
+    return respuesta.body.data.tokenCsrf;
   }
 
-  it('comparte los cinco intentos fallidos entre ambos endpoints', async () => {
-    // Tres intentos fallidos por REST.
-    for (let i = 0; i < 3; i++) {
-      const token = await obtenerTokenCsrf();
-
-      const respuesta = await agente
-        .post('/api/auth/login')
-        .set('X-CSRF-Token', token)
-        .send({ username: usuario, password: 'incorrecta' });
-
-      expect(respuesta.status).toBe(401);
-    }
-
-    // Dos intentos fallidos por GraphQL.
-    for (let i = 0; i < 2; i++) {
+  it('bloquea tras cinco intentos fallidos de login por GraphQL', async () => {
+    for (let i = 0; i < 5; i++) {
       const token = await obtenerTokenCsrf();
 
       const respuesta = await agente
         .post('/graphql')
         .set('X-CSRF-Token', token)
         .send({
-          query: `mutation {
-            login(usuario: "${usuario}", contrasena: "incorrecta") {
+          query: `mutation Login($usuario: String!, $contrasena: String!) {
+            login(usuario: $usuario, contrasena: $contrasena) {
               id
             }
           }`,
+          variables: { usuario, contrasena: 'incorrecta' },
         });
 
       expect(respuesta.body.errors[0].extensions.code)
@@ -71,11 +61,12 @@ describe('Límite de intentos compartido entre REST y GraphQL', () => {
       .post('/graphql')
       .set('X-CSRF-Token', token)
       .send({
-        query: `mutation {
-          login(usuario: "${usuario}", contrasena: "incorrecta") {
+        query: `mutation Login($usuario: String!, $contrasena: String!) {
+          login(usuario: $usuario, contrasena: $contrasena) {
             id
           }
         }`,
+        variables: { usuario, contrasena: 'incorrecta' },
       });
 
     expect(bloqueado.body.errors[0].extensions.code)

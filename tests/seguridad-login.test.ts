@@ -1,36 +1,20 @@
-/**
- * =============================================================================
- * BATERÍA DE TESTS DE SEGURIDAD — login (archivo aislado)
- * =============================================================================
- *
- * Estos tests provocan LOGINS FALLIDOS a propósito (para intentar el bypass
- * por SQL y para comparar los mensajes de error). Por eso van en su propio
- * archivo: el rate limiting cuenta los intentos fallidos y, si compartieran
- * proceso con el resto de la suite, el bloqueo terminaría impediendo los
- * logins de los demás tests y los resultados serían inconsistentes.
- *
- * node --test ejecuta cada archivo en un proceso separado, así que este
- * archivo tiene su propio estado de rate limiting.
- * =============================================================================
- */
-
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   agente,
   prepararBase,
   login,
+  graphql,
   crearUsuarioDePrueba,
   limpiarDatosDePrueba,
 } from './helpers';
 
-describe('Seguridad · Login', () => {
+describe('Seguridad · Login (GraphQL)', () => {
   before(async () => {
     await prepararBase();
   });
 
   after(async () => {
-    // Borra los usuarios de prueba para no dejar basura en la base.
     await limpiarDatosDePrueba();
   });
 
@@ -38,15 +22,14 @@ describe('Seguridad · Login', () => {
     await crearUsuarioDePrueba('sec_enum', 'Sec_Clave_2024!', 'barista');
 
     const inexistente = await login(agente(), 'usuario-que-no-existe-xyz', 'x');
-    const contraseñaIncorrecta = await login(agente(), 'sec_enum', 'contraseña-equivocada');
+    const contrasenaIncorrecta = await login(agente(), 'sec_enum', 'contraseña-equivocada');
 
-    assert.equal(inexistente.status, 401);
-    assert.equal(contraseñaIncorrecta.status, 401);
+    assert.equal(inexistente.body.errors[0].extensions.code, 'UNAUTHENTICATED');
+    assert.equal(contrasenaIncorrecta.body.errors[0].extensions.code, 'UNAUTHENTICATED');
     assert.equal(
-      inexistente.body.error,
-      contraseñaIncorrecta.body.error,
-      `Los mensajes distinguen entre "usuario inexistente" (${inexistente.body.error}) y ` +
-        `"contraseña incorrecta" (${contraseñaIncorrecta.body.error}): permite enumerar usuarios.`
+      inexistente.body.errors[0].message,
+      contrasenaIncorrecta.body.errors[0].message,
+      'Los mensajes no deben distinguir entre usuario inexistente y contraseña incorrecta.',
     );
   });
 
@@ -54,18 +37,16 @@ describe('Seguridad · Login', () => {
     const http = agente();
     const res = await login(http, "' OR 1=1 --", 'cualquiera');
 
-    assert.notEqual(
-      res.status,
-      200,
-      'El login devolvió 200 con el payload "\' OR 1=1 --": la inyección SQL del login sigue abierta (servicios/usuarios.service.ts).'
-    );
+    assert.equal(res.body.data, null);
+    assert.equal(res.body.errors[0].extensions.code, 'UNAUTHENTICATED');
 
-    const yo = await http.get('/api/auth/yo');
-    assert.notEqual(yo.status, 200, 'Quedó una sesión abierta tras un login inyectado.');
+    const yo = await graphql(http, 'query Yo { yo { id } }');
+    assert.equal(yo.body.data.yo, null, 'No debe quedar sesión abierta tras un login inyectado.');
   });
 
   test('el login NO acepta el payload que comenta la contraseña', async () => {
     const res = await login(agente(), "admin'--", 'cualquiera');
-    assert.notEqual(res.status, 200, 'El login aceptó "admin\'--" sin contraseña válida.');
+    assert.equal(res.body.data, null);
+    assert.equal(res.body.errors[0].extensions.code, 'UNAUTHENTICATED');
   });
 });

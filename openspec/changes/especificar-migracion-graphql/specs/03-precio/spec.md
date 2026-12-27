@@ -13,6 +13,10 @@ type Producto { id: ID!, precio: Int! }
 El resolver delega al dominio existente, sin SQL adicional ni formula propia.
 Probar CA-1 y CA-2 en unitarios/resolvers y CA-3 en el formateador de errores.
 
+La precision decimal y la compatibilidad con los consumidores existentes se
+amplian en la propuesta `compatibilidad-precios-pedidos`, sujeta a revision y
+aprobacion por separado antes de cambiar el comportamiento.
+
 ## ADDED Requirements
 
 ### Requirement: Precio calculado

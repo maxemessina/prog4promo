@@ -87,7 +87,7 @@ export function obtenerSesion(req: Request): Sesion | null {
   return sesion;
 }
 
-export function entregarTokenCsrf(req: Request, res: Response): void {
+export function emitirTokenCsrf(req: Request, res: Response): string {
   const sesion = obtenerSesion(req);
   let token: string;
 
@@ -102,6 +102,11 @@ export function entregarTokenCsrf(req: Request, res: Response): void {
     token = tokenAnonimo(identificador);
   }
 
+  return token;
+}
+
+export function entregarTokenCsrf(req: Request, res: Response): void {
+  const token = emitirTokenCsrf(req, res);
   res.set('Cache-Control', 'no-store').json({ token });
 }
 

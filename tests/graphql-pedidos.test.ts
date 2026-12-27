@@ -264,13 +264,13 @@ describe('API GraphQL de pedidos', () => {
 
   it('rechaza crear un pedido sin sesión autenticada', async () => {
     const agente = request.agent(app);
-    const csrf = await agente.get('/api/csrf-token');
+    const csrf = await agente.post('/graphql').send({ query: 'query TokenCsrf { tokenCsrf }' });
 
     expect(csrf.status).toBe(200);
 
     const response = await agente
       .post('/graphql')
-      .set('X-CSRF-Token', csrf.body.token)
+      .set('X-CSRF-Token', csrf.body.data.tokenCsrf)
       .send({
         query: crearPedidoMutation,
         variables: {
@@ -370,6 +370,52 @@ describe('API GraphQL de pedidos', () => {
       mesa: { id: '4', numero: 4 },
     });
     expect(response.body.data.pedido.items).toHaveLength(2);
+  });
+
+  it('conserva ítems, precios y mesa al consultar la relación y cambiar el estado', async () => {
+    const id = await crearPedidoDirecto(4);
+    const campos = `id estado total items {
+      cantidad subtotal producto { id tipo nombre precio }
+    }`;
+    const consulta = await enviarConsultaAutenticada(
+      `query Pedido($id: ID!) {
+        pedido(id: $id) { ${campos} mesa { id numero pedidos(limit: 1) { ${campos} } } }
+      }`,
+      { id: String(id) },
+      'barista',
+    );
+
+    expect(consulta.body.errors).toBeUndefined();
+    const pedido = consulta.body.data.pedido;
+    expect(pedido.mesa.pedidos).toEqual([{
+      id: pedido.id,
+      estado: pedido.estado,
+      total: pedido.total,
+      items: pedido.items,
+    }]);
+    expect(pedido.items).toHaveLength(2);
+    expect(pedido.items[0].subtotal).toBe(14720);
+    expect(pedido.items[1].subtotal).toBe(2500);
+
+    const cambio = await request(app)
+      .post('/graphql')
+      .set('Cookie', `sid=${idSesion}`)
+      .set('X-CSRF-Token', tokenCsrf)
+      .send({
+        query: `mutation Cambiar($id: ID!) {
+          cambiarEstadoPedido(id: $id, estado: EN_PREPARACION) { ${campos} mesa { id numero } }
+        }`,
+        variables: { id: String(id) },
+      });
+
+    expect(cambio.body.errors).toBeUndefined();
+    expect(cambio.body.data.cambiarEstadoPedido).toEqual({
+      id: pedido.id,
+      estado: 'EN_PREPARACION',
+      total: pedido.total,
+      items: pedido.items,
+      mesa: { id: pedido.mesa.id, numero: pedido.mesa.numero },
+    });
   });
 
   it('consulta públicamente un pedido de retiro por barra', async () => {
@@ -498,6 +544,67 @@ describe('API GraphQL de pedidos', () => {
     );
   });
 
+  it('combina mesa, estado y límite sin perder los ítems del pedido más reciente', async () => {
+    await crearPedidoDirecto(4, 'abierto');
+    await crearPedidoDirecto(4, 'entregado');
+    await crearPedidoDirecto(5, 'abierto');
+    const reciente = await crearPedidoDirecto(4, 'abierto');
+
+    const response = await enviarConsultaAutenticada(
+      `query Pedidos($mesaId: Int, $estado: EstadoPedido, $limite: Int) {
+        pedidos(mesaId: $mesaId, estado: $estado, limit: $limite) {
+          id estado items { cantidad producto { id } }
+        }
+      }`,
+      { mesaId: 4, estado: 'PENDIENTE', limite: 1 },
+      'admin',
+    );
+
+    expect(response.body.errors).toBeUndefined();
+    expect(response.body.data.pedidos).toEqual([{
+      id: String(reciente),
+      estado: 'PENDIENTE',
+      items: [
+        { cantidad: 2, producto: { id: espressoId } },
+        { cantidad: 1, producto: { id: muffinId } },
+      ],
+    }]);
+  });
+
+  it('colaBarra conserva los pedidos activos más recientes y todos sus ítems', async () => {
+    const pendiente = await crearPedidoDirecto(4, 'abierto');
+    const preparando = await crearPedidoDirecto(5, 'preparando');
+    await crearPedidoDirecto(4, 'entregado');
+
+    const response = await enviarConsultaAutenticada(
+      `query Cola($limite: Int) {
+        colaBarra(limit: $limite) { id estado items { cantidad producto { id } } }
+      }`,
+      { limite: 2 },
+      'barista',
+    );
+
+    expect(response.body.errors).toBeUndefined();
+    expect(response.body.data.colaBarra).toEqual([
+      {
+        id: String(preparando),
+        estado: 'EN_PREPARACION',
+        items: [
+          { cantidad: 2, producto: { id: espressoId } },
+          { cantidad: 1, producto: { id: muffinId } },
+        ],
+      },
+      {
+        id: String(pendiente),
+        estado: 'PENDIENTE',
+        items: [
+          { cantidad: 2, producto: { id: espressoId } },
+          { cantidad: 1, producto: { id: muffinId } },
+        ],
+      },
+    ]);
+  });
+
   it('respeta el límite de pedidos', async () => {
     const primero = await crearPedidoDirecto(4);
     const segundo = await crearPedidoDirecto(4);
@@ -553,13 +660,13 @@ describe('API GraphQL de pedidos', () => {
   it('rechaza cambiar estado sin sesión', async () => {
     const id = await crearPedidoDirecto(4);
     const agente = request.agent(app);
-    const csrf = await agente.get('/api/csrf-token');
+    const csrf = await agente.post('/graphql').send({ query: 'query TokenCsrf { tokenCsrf }' });
 
     expect(csrf.status).toBe(200);
 
     const response = await agente
       .post('/graphql')
-      .set('X-CSRF-Token', csrf.body.token)
+      .set('X-CSRF-Token', csrf.body.data.tokenCsrf)
       .send({
         query: 'mutation Cambiar($id: ID!) { cambiarEstadoPedido(id: $id, estado: EN_PREPARACION) { id estado } }',
         variables: { id: String(id) },
@@ -618,6 +725,57 @@ describe('API GraphQL de pedidos', () => {
       [id],
     );
     expect(rows[0]?.estado).toBe('abierto');
+  });
+
+  it('serializa cambios simultáneos del mismo pedido y solo permite una transición', async () => {
+    const id = await crearPedidoDirecto(4, 'abierto');
+    const respuestas = await Promise.all([
+      enviarCambioEstado(id, 'EN_PREPARACION', 'barista'),
+      enviarCambioEstado(id, 'EN_PREPARACION', 'barista'),
+    ]);
+
+    const exitosas = respuestas.filter((response) => !response.body.errors);
+    const rechazadas = respuestas.filter((response) => response.body.errors);
+    expect(exitosas).toHaveLength(1);
+    expect(rechazadas).toHaveLength(1);
+    expect(exitosas[0].body.data.cambiarEstadoPedido.estado).toBe('EN_PREPARACION');
+    expectErrorCode(rechazadas[0], 'BAD_USER_INPUT');
+    const { rows } = await query<{ estado: string }>(
+      'SELECT estado FROM pedidos WHERE id = $1',
+      [id],
+    );
+    expect(rows[0]?.estado).toBe('preparando');
+  });
+
+  it('revierte el cambio si el pedido actualizado contiene un producto inconsistente', async () => {
+    const id = await crearPedidoDirecto(4, 'abierto', false);
+    const producto = await query<{ id: number }>(
+      `INSERT INTO productos (nombre, tipo, precio_base)
+       VALUES ($1, 'tipo-inconsistente', 1000) RETURNING id`,
+      [`producto-inconsistente-${randomBytes(8).toString('hex')}`],
+    );
+    const productoInvalidoId = producto.rows[0].id;
+
+    try {
+      await query(
+        `INSERT INTO pedido_items (pedido_id, producto_id, cantidad, precio_unitario)
+         VALUES ($1, $2, 1, 1000)`,
+        [id, productoInvalidoId],
+      );
+      const response = await enviarCambioEstado(id, 'EN_PREPARACION', 'barista');
+
+      expectErrorCode(response, 'INTERNAL_SERVER_ERROR');
+      const { rows } = await query<{ estado: string }>(
+        'SELECT estado FROM pedidos WHERE id = $1',
+        [id],
+      );
+      expect(rows[0]?.estado).toBe('abierto');
+    } finally {
+      await query('DELETE FROM pedido_items WHERE pedido_id = $1 AND producto_id = $2', [
+        id, productoInvalidoId,
+      ]);
+      await query('DELETE FROM productos WHERE id = $1', [productoInvalidoId]);
+    }
   });
 
   it('devuelve NOT_FOUND para un pedido inexistente', async () => {
