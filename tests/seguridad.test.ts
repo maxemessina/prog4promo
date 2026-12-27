@@ -1,28 +1,10 @@
 /**
  * =============================================================================
- * BATERÍA DE TESTS DE SEGURIDAD — Cafetería Origen
+ * BATERÍA DE TESTS DE SEGURIDAD — Cafetería Origen (migrada a GraphQL)
  * =============================================================================
- *
- * A diferencia de `tests/*.test.ts` (que son FUNCIONALES y siempre están en
- * verde), esta batería comprueba que **las fallas de seguridad estén
- * efectivamente corregidas**: hace la petición maliciosa y verifica que ya
- * NO tiene efecto.
- *
- * Estado inicial (versión vulnerable): ✘ falla
- * Estado final (versión corregida):   ✔ pasa
- *
- *   docker compose exec app npm run test:seguridad
- *
- * IMPORTANTE — Alcance ethicalo:
- * Todos los payloads de esta archivo se ejecutan contra la instalación LOCAL
- * del proyecto (localhost / la base de datos del propio contenedor). No
- * apuntan a ningún sistema externo ni se automatiza ningún ataque contra
- * terceros. El objetivo es verificar la DEFENSA, no la explotación.
- *
- * La batería de fuerza bruta va en un archivo aparte
- * (`seguridad-fuerza-bruta.test.ts`) porque el rate limiting es un contador
- * en memoria: si compartiera proceso con los demás tests, bloquearía los
- * logins de esta misma suite.
+ * Verifica en localhost con base aislada que las 24 correcciones del TP4
+ * siguen vigentes tras migrar la API a POST /graphql (conservando
+ * POST /api/admin/imagenes para subida de archivos y GET /api/salud).
  * =============================================================================
  */
 
@@ -38,53 +20,29 @@ import {
   agente,
   prepararBase,
   login,
-  postConToken,
+  graphql,
   productoPorNombre,
   crearUsuarioDePrueba,
   cookieCruda,
-  MARCA_PRUEBA,
   limpiarDatosDePrueba,
 } from './helpers';
-import type { Pedido, PedidoItem, ProductoConPrecio } from '../src/tipos';
 
-/** Cuerpo JSON de una petición. */
 type Cuerpo = Record<string, unknown>;
-
-/** Cualquier cliente HTTP que sepa hacer un GET (agente o `conSesion`). */
-interface ClienteGet {
-  get(url: string): PromiseLike<request.Response>;
-}
 
 interface InfoCsrf {
   token: string;
   cookies: string;
 }
 
-/**
- * Limpia los datos que dejaron corridas anteriores de la batería.
- *
- * Importa: sobre la versión vulnerable, la batería crea pedidos con total
- * negativo y con total `NaN` (el `NaN` envenena cualquier `SUM` de la base y
- * hace fallar los tests funcionales de facturación). La batería tiene que
- * dejar la base como la encontró.
- */
 before(async () => {
   await limpiarDatosDePrueba();
 });
 
-/* ------------------------------- utilidades ------------------------------ */
-
-/**
- * Construye una cabecera Cookie con todas las cookies de una respuesta.
- * Sirve para el patrón double-submit del token anti-CSRF: la cookie `csrf`
- * tiene que viajar junto con el token.
- */
 function cookiesDe(res: request.Response): string {
   const setCookie = (res.headers['set-cookie'] as unknown as string[] | undefined) || [];
   return setCookie.map((c) => c.split(';')[0]).join('; ');
 }
 
-/** Une dos cabeceras Cookie sin repetir cookies. */
 function unirCookies(a?: string, b?: string): string {
   const partes = `${a || ''}; ${b || ''}`.split(';').map((s) => s.trim()).filter(Boolean);
   const vistas = new Set<string>();
@@ -98,68 +56,44 @@ function unirCookies(a?: string, b?: string): string {
   return unicas.join('; ');
 }
 
-/**
- * Busca el token anti-CSRF en las rutas habituales o en un input hidden.
- * Devuelve { token, cookies } o null.
- */
-async function obtenerTokenCsrf(http: ClienteGet): Promise<InfoCsrf | null> {
-  const rutas = ['/api/csrf-token', '/api/auth/csrf-token', '/api/auth/csrf', '/api/csrf'];
-  for (const ruta of rutas) {
-    try {
-      const res = await http.get(ruta);
-      if (res.status === 200 && res.body) {
-        const token = res.body.token || res.body.csrfToken;
-        if (token) return { token, cookies: cookiesDe(res) };
-      }
-    } catch (err) { /* esa ruta no existe */ }
-  }
-  for (const pagina of ['/', '/admin.html']) {
-    try {
-      const res = await http.get(pagina);
-      const m = /name="_csrf"\s+value="([^"]+)"/.exec(res.text || '');
-      if (m) return { token: m[1], cookies: '' };
-    } catch (err) { /* sin formularios renderizados en el server */ }
+async function obtenerTokenCsrf(cookies: string): Promise<InfoCsrf | null> {
+  const res = await request(app)
+    .post('/graphql')
+    .set('Cookie', cookies || '')
+    .send({ query: 'query TokenCsrf { tokenCsrf }' });
+  const token = res.body?.data?.tokenCsrf;
+  if (res.status === 200 && typeof token === 'string' && token.length > 0) {
+    return { token, cookies: unirCookies(cookies, cookiesDe(res)) };
   }
   return null;
 }
 
-/** Extrae el valor de la cookie `sid` de una cabecera Set-Cookie cruda. */
 function valorSid(cookie: string): string | null {
   const m = /sid=([^;]+)/.exec(cookie || '');
   return m ? m[1] : null;
 }
 
-/**
- * Inicia sesión y devuelve las cookies de la respuesta.
- *
- * Se mandan las cookies a mano en vez de usar un agente porque las cookies
- * con la bandera `Secure` no se guardan sobre HTTP: con el agente, la sesión
- * se perdería y los tests medirían la cosa equivocada.
- */
 async function autenticar(username: string, password: string) {
-  const info = await obtenerTokenCsrf(conSesion(''));
-  assert.ok(info, 'No se pudo obtener el token CSRF para iniciar sesión.');
+  const info = await obtenerTokenCsrf('');
+  assert.ok(info, 'No se pudo obtener el token CSRF por GraphQL para iniciar sesión.');
   const res = await request(app)
-    .post('/api/auth/login')
+    .post('/graphql')
     .set('Cookie', info.cookies)
     .set('X-CSRF-Token', info.token)
-    .send({ username, password });
+    .send({
+      query: 'mutation Login($usuario: String!, $contrasena: String!) { login(usuario: $usuario, contrasena: $contrasena) { id usuario rol } }',
+      variables: { usuario: username, contrasena: password },
+    });
   return { res, cookies: cookiesDe(res), sid: valorSid(cookieCruda(res)) };
 }
 
-/** Cliente HTTP que manda las cookies de sesión en cada petición. */
-function conSesion(cookies: string) {
-  const cabeceras = { Cookie: cookies || '' };
-  return {
-    get: (url: string) => request(app).get(url).set(cabeceras),
-    post: (url: string, cuerpo?: Cuerpo) => request(app).post(url).set(cabeceras).send(cuerpo || {}),
-    put: (url: string, cuerpo?: Cuerpo) => request(app).put(url).set(cabeceras).send(cuerpo || {}),
-    patch: (url: string, cuerpo?: Cuerpo) => request(app).patch(url).set(cabeceras).send(cuerpo || {}),
-    delete: (url: string) => request(app).delete(url).set(cabeceras),
-  };
+function postGraphql(cookies: string, query: string, variables: Cuerpo = {}) {
+  return request(app)
+    .post('/graphql')
+    .set('Cookie', cookies || '')
+    .send({ query, variables });
 }
 
-/** Texto completo de una respuesta JSON (para buscar filtraciones). */
 function cuerpo(res: request.Response): string {
   return JSON.stringify(res.body || {});
 }
@@ -173,78 +107,72 @@ describe('Seguridad · Inyección SQL', () => {
 
   test('la búsqueda del catálogo NO se puede ampliar con SQL', async () => {
     const payload = "' or '1'='1";
-    const res = await agente().get(`/api/productos?q=${encodeURIComponent(payload)}`);
-    const productos: ProductoConPrecio[] = res.body.productos || [];
-
-    const escaparon = productos.filter(
-      (p) => !`${p.nombre} ${p.descripcion}`.toLowerCase().includes(payload)
+    const res = await graphql(
+      agente(),
+      'query Buscar($filtro: FiltroProductos) { productos(filtro: $filtro, limit: 100) { nombre } }',
+      { filtro: { texto: payload } },
     );
+    const productos = (res.body?.data?.productos ?? []) as Array<{ nombre: string }>;
     assert.equal(
-      escaparon.length,
+      productos.length,
       0,
-      `La búsqueda devolvió ${productos.length} productos (${escaparon.length} que no contienen el texto buscado): el payload sigue inyectando SQL en el catálogo.`
+      `La búsqueda devolvió ${productos.length} productos con payload SQL.`,
     );
   });
 
   test('el filtro por origen NO se puede ampliar con SQL', async () => {
-    const res = await agente().get(
-      `/api/productos?variedad=${encodeURIComponent("Colombia' OR '1'='1")}`
+    const res = await graphql(
+      agente(),
+      'query PorOrigen($filtro: FiltroProductos) { productos(filtro: $filtro, limit: 100) { id variedad { nombre } } }',
+      { filtro: { origen: "Colombia' OR '1'='1" } },
     );
-    const productos: ProductoConPrecio[] = res.body.productos || [];
-
-    const fueraDeColombia = productos.filter((p) => p.variedad !== 'Colombia');
-    assert.equal(
-      fueraDeColombia.length,
-      0,
-      `El filtro por origen devolvió ${productos.length} productos (${fueraDeColombia.length} de otros orígenes): el payload sigue inyectando SQL.`
-    );
+    assert.equal(res.body.errors[0].extensions.code, 'BAD_USER_INPUT');
   });
 
   test('el filtro por mesa NO se puede ampliar con SQL', async () => {
-    const res = await agente().get(
-      `/api/pedidos?mesa=${encodeURIComponent("' OR '1'='1")}`
-    );
-    const pedidos: Pedido[] = res.body.pedidos || [];
+    await crearUsuarioDePrueba('sec_sql_barista', 'Sec_Clave_2024!', 'barista');
+    const http = agente();
+    await login(http, 'sec_sql_barista', 'Sec_Clave_2024!');
 
-    const otrasMesas = pedidos.filter((p) => !String(p.mesa).includes("' OR '1'='1"));
-    assert.equal(
-      otrasMesas.length,
-      0,
-      `El filtro por mesa devolvió ${pedidos.length} pedidos de otras mesas: el payload sigue inyectando SQL.`
+    const res = await graphql(
+      http,
+      'query PedidosMesa($mesaId: Int) { pedidos(mesaId: $mesaId, limit: 50) { id } }',
+      { mesaId: "' OR '1'='1" },
     );
+    assert.equal(res.body.errors[0].extensions.code, 'BAD_USER_INPUT');
   });
 
   test('el reporte por origen NO filtra otras tablas con UNION', async () => {
-    const res = await agente().get(
-      `/api/reportes/ventas-por-variedad?variedad=${encodeURIComponent(
-        "Brasil' UNION SELECT username, password, 1, 1 FROM usuarios--"
-      )}`
+    await crearUsuarioDePrueba('sec_sql_admin', 'Sec_Clave_2024!', 'admin');
+    const http = agente();
+    await login(http, 'sec_sql_admin', 'Sec_Clave_2024!');
+
+    const res = await graphql(
+      http,
+      'query Ventas($variedad: String!) { ventasVariedadAdmin(variedad: $variedad, limit: 50) { productoId nombre } }',
+      { variedad: "Brasil' UNION SELECT 1, 'Brasil', username, 1, 1 FROM usuarios--" },
     );
 
-    const { rows: usuarios } = await db.query('SELECT username, password FROM usuarios');
+    const { rows: usuarios } = await db.query<{ username: string; password: string }>(
+      'SELECT username, password FROM usuarios',
+    );
     const texto = cuerpo(res);
     const filtradas = usuarios.filter(
-      (u) => u.password && u.password.length >= 6 && texto.includes(u.password)
+      (u) => u.password && u.password.length >= 6 && texto.includes(u.password),
     );
-
-    assert.equal(
-      filtradas.length,
-      0,
-      `El reporte devolvió datos de la tabla usuarios mediante UNION (${filtradas
-        .map((u) => u.username)
-        .join(', ')}): la inyección SQL del reporte sigue abierta.`
-    );
+    assert.equal(filtradas.length, 0, 'El reporte filtró contraseñas de usuarios mediante UNION.');
+    assert.deepEqual(res.body.data.ventasVariedadAdmin, []);
   });
 
   test('la aplicación NO se conecta con un superusuario de la base', async () => {
-    const { rows } = await db.query(
+    const { rows } = await db.query<{ usuario: string; es_superusuario: boolean }>(
       `SELECT current_user AS usuario,
-              (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) AS es_superusuario`
+              (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) AS es_superusuario`,
     );
     assert.equal(
       rows[0].es_superusuario,
       false,
-      `La aplicación se conecta como "${rows[0].usuario}", que es superusuario: usá el usuario origen_app con permisos reducidos (mínimos privilegios).`
+      `La aplicación se conecta como "${rows[0].usuario}", que es superusuario.`,
     );
   });
 });
@@ -258,33 +186,30 @@ describe('Seguridad · Cross-Site Scripting', () => {
 
   test('el servidor NO devuelve HTML sin escapar en los errores', async () => {
     const payload = '<script>alert(1)</script>';
-    const res = await agente().get(`/api/productos/${encodeURIComponent(payload)}`);
+    const res = await graphql(
+      agente(),
+      'query Producto($id: ID!) { producto(id: $id) { id } }',
+      { id: payload },
+    );
     const texto = cuerpo(res);
 
-    assert.ok(
-      !/<script/i.test(texto),
-      `La respuesta del servidor devuelve el HTML recibido tal cual: ${texto}`
-    );
+    assert.ok(!/<script/i.test(texto), `La respuesta devuelve HTML recibido: ${texto}`);
   });
 
   test('el login NO devuelve HTML sin escapar en el mensaje de error', async () => {
     const res = await login(agente(), '<img src=x onerror=alert(1)>', 'x');
     const texto = cuerpo(res);
 
-    assert.ok(
-      !/<img/i.test(texto),
-      `El mensaje de error del login devuelve HTML sin escapar: ${texto}`
-    );
+    assert.ok(!/<img/i.test(texto), `El error de login devuelve HTML sin escapar: ${texto}`);
   });
 
   test('el cliente NO inserta datos con innerHTML', () => {
     const dir = path.join(__dirname, '..', 'src', 'public', 'js');
     const archivos = fs.readdirSync(dir).filter((f) => f.endsWith('.js'));
 
-    const conInnerHtml = [];
+    const conInnerHtml: string[] = [];
     for (const archivo of archivos) {
       const contenido = fs.readFileSync(path.join(dir, archivo), 'utf8');
-      // Si el grupo usa una librería sanitizadora (DOMPurify), se acepta.
       if (/DOMPurify/i.test(contenido)) continue;
       if (/\.innerHTML\s*=/.test(contenido)) {
         conInnerHtml.push(`src/public/js/${archivo}`);
@@ -294,7 +219,7 @@ describe('Seguridad · Cross-Site Scripting', () => {
     assert.deepEqual(
       conInnerHtml,
       [],
-      `Estos archivos siguen inyectando con innerHTML: ${conInnerHtml.join(', ')}. Usá textContent o document.createElement.`
+      `Estos archivos siguen inyectando con innerHTML: ${conInnerHtml.join(', ')}.`,
     );
   });
 });
@@ -310,118 +235,93 @@ describe('Seguridad · CSRF', () => {
     await limpiarDatosDePrueba();
   });
 
-  test('existe un token anti-CSRF y las peticiones sin token se rechazan', async () => {
+  test('existe un token anti-CSRF y las mutaciones sin token se rechazan', async () => {
     await crearUsuarioDePrueba('sec_csrf', 'Sec_Clave_2024!', 'admin');
     const { res: loginRes, cookies } = await autenticar('sec_csrf', 'Sec_Clave_2024!');
-    assert.equal(loginRes.status, 200, 'No se pudo iniciar sesión con el usuario de prueba.');
+    assert.equal(loginRes.body.errors, undefined);
 
-    const info = await obtenerTokenCsrf(conSesion(cookies));
-    assert.ok(
-      info && info.token,
-      'No se encontró ningún token anti-CSRF. La app debe generar un token aleatorio por sesión, ' +
-        'exponerlo (por ejemplo GET /api/csrf-token) y validarlo en el servidor.'
-    );
+    const info = await obtenerTokenCsrf(cookies);
+    assert.ok(info && info.token, 'No se pudo obtener el token CSRF mediante tokenCsrf.');
 
     const producto = await productoPorNombre('Espresso Pocillo Brasil');
-    const cuerpoPedido = {
-      mesa: '1',
-      cliente: MARCA_PRUEBA,
-      items: [{ productoId: producto.id, cantidad: 1 }],
-    };
+    const mutacion = 'mutation CrearPedido($input: NuevoPedidoInput!) { crearPedido(input: $input) { id } }';
+    const variables = { input: { mesaId: 1, items: [{ productoId: String(producto.id), cantidad: 1 }] } };
 
-    // Sin token: tiene que ser rechazado.
-    const sinToken = await conSesion(cookies).post('/api/pedidos', cuerpoPedido);
-    assert.ok(
-      sinToken.status >= 400,
-      `La API aceptó un POST sin token anti-CSRF (status ${sinToken.status}).`
-    );
+    const sinToken = await postGraphql(cookies, mutacion, variables);
+    assert.equal(sinToken.status, 403);
 
-    // Con token: tiene que funcionar.
-    const conToken = await conSesion(unirCookies(cookies, info.cookies))
-      .post('/api/pedidos', Object.assign({}, cuerpoPedido, { _csrf: info.token }))
+    const conToken = await postGraphql(info.cookies, mutacion, variables)
       .set('X-CSRF-Token', info.token);
-    assert.equal(conToken.status, 201, 'El pedido con token válido debe crearse.');
+    assert.equal(conToken.status, 200);
+    assert.equal(conToken.body.errors, undefined);
+    assert.ok(conToken.body.data.crearPedido.id);
   });
 
   test('el token pertenece a la sesión y se rechazan orígenes ajenos', async () => {
     await crearUsuarioDePrueba('sec_csrf_sesion', 'Sec_Clave_2024!', 'admin');
     const primera = await autenticar('sec_csrf_sesion', 'Sec_Clave_2024!');
     const segunda = await autenticar('sec_csrf_sesion', 'Sec_Clave_2024!');
-    const info = await obtenerTokenCsrf(conSesion(primera.cookies));
+    const info = await obtenerTokenCsrf(primera.cookies);
     assert.ok(info);
 
-    const tokenDeOtraSesion = await conSesion(segunda.cookies)
-      .post('/api/admin/cambiar-contrasena', {})
+    const mutacion = 'mutation CambiarClave($nueva: String!) { cambiarMiContrasena(nueva: $nueva) }';
+    const vars = { nueva: '' };
+
+    const tokenDeOtraSesion = await postGraphql(segunda.cookies, mutacion, vars)
       .set('X-CSRF-Token', info.token);
     assert.equal(tokenDeOtraSesion.status, 403);
 
-    const origenAjeno = await conSesion(primera.cookies)
-      .post('/api/admin/cambiar-contrasena', {})
+    const origenAjeno = await postGraphql(primera.cookies, mutacion, vars)
       .set('X-CSRF-Token', info.token)
       .set('Origin', 'https://otro-origen.example');
     assert.equal(origenAjeno.status, 403);
 
-    const refererAjeno = await conSesion(primera.cookies)
-      .post('/api/admin/cambiar-contrasena', {})
+    const refererAjeno = await postGraphql(primera.cookies, mutacion, vars)
       .set('X-CSRF-Token', info.token)
       .set('Referer', 'https://otro-origen.example/pagina');
     assert.equal(refererAjeno.status, 403);
 
-    const valida = await conSesion(primera.cookies)
-      .post('/api/admin/cambiar-contrasena', {})
+    const valida = await postGraphql(primera.cookies, mutacion, vars)
       .set('X-CSRF-Token', info.token);
-    assert.equal(valida.status, 400);
+    assert.equal(valida.status, 200);
+    assert.equal(valida.body.errors[0].extensions.code, 'BAD_USER_INPUT');
   });
 
-  test('los demás endpoints indicados rechazan peticiones sin token', async () => {
-    await crearUsuarioDePrueba('sec_csrf_rutas', 'Sec_Clave_2024!', 'admin');
-    const { res, cookies } = await autenticar('sec_csrf_rutas', 'Sec_Clave_2024!');
-    assert.equal(res.status, 200);
-    const http = conSesion(cookies);
-
-    for (const peticion of [
-      () => http.post('/api/comentarios'),
-      () => http.post('/api/admin/productos'),
-      () => http.put('/api/admin/productos/0'),
-      () => http.delete('/api/admin/productos/0'),
-      () => http.post('/api/admin/cambiar-contrasena'),
-    ]) {
-      const respuesta = await peticion();
-      assert.equal(respuesta.status, 403);
-      assert.equal(respuesta.body.error, 'Token CSRF inválido o ausente.');
-    }
-  });
-
-  test('las demás operaciones de escritura exigen un token válido', async () => {
+  test('las operaciones de escritura GraphQL y subida de imágenes exigen token CSRF', async () => {
     const loginSinToken = await request(app)
-      .post('/api/auth/login')
-      .send({ username: 'inexistente', password: 'incorrecta' });
+      .post('/graphql')
+      .send({
+        query: 'mutation Login { login(usuario: "inexistente", contrasena: "incorrecta") { id } }',
+      });
     assert.equal(loginSinToken.status, 403);
-    assert.equal(loginSinToken.body.error, 'Token CSRF inválido o ausente.');
 
     await crearUsuarioDePrueba('sec_csrf_adicional', 'Sec_Clave_2024!', 'admin');
-    const { res, cookies } = await autenticar('sec_csrf_adicional', 'Sec_Clave_2024!');
-    assert.equal(res.status, 200);
-    const info = await obtenerTokenCsrf(conSesion(cookies));
+    const { cookies } = await autenticar('sec_csrf_adicional', 'Sec_Clave_2024!');
+    const info = await obtenerTokenCsrf(cookies);
     assert.ok(info);
-    const http = conSesion(unirCookies(cookies, info.cookies));
 
-    const rutas = [
-      { sinToken: () => http.patch('/api/pedidos/0/estado'), conToken: () => http.patch('/api/pedidos/0/estado', { estado: 'listo' }), esperado: 404 },
-      { sinToken: () => http.delete('/api/comentarios/0'), conToken: () => http.delete('/api/comentarios/0'), esperado: 404 },
-      { sinToken: () => http.put('/api/admin/usuarios/0'), conToken: () => http.put('/api/admin/usuarios/0'), esperado: 404 },
-      { sinToken: () => http.post('/api/admin/imagenes'), conToken: () => http.post('/api/admin/imagenes'), esperado: 400 },
-      { sinToken: () => http.post('/api/admin/probar-conexion'), conToken: () => http.post('/api/admin/probar-conexion'), esperado: 400 },
-      { sinToken: () => http.post('/api/auth/logout'), conToken: () => http.post('/api/auth/logout'), esperado: 200 },
-    ];
-
-    for (const ruta of rutas) {
-      const sinToken = await ruta.sinToken();
+    for (const mutacion of [
+      'mutation Resena { crearResena(texto: "Ok", puntaje: 5) { id } }',
+      'mutation Baja { desactivarProductoAdmin(id: "999999") }',
+      'mutation Probar { probarConexion(host: "127.0.0.1") }',
+      'mutation Logout { logout }',
+    ]) {
+      const sinToken = await postGraphql(cookies, mutacion);
       assert.equal(sinToken.status, 403);
-      assert.equal(sinToken.body.error, 'Token CSRF inválido o ausente.');
-      const conToken: request.Response = await ruta.conToken().set('X-CSRF-Token', info.token);
-      assert.equal(conToken.status, ruta.esperado);
     }
+
+    const imagenSinToken = await request(app)
+      .post('/api/admin/imagenes')
+      .set('Cookie', cookies)
+      .send({});
+    assert.equal(imagenSinToken.status, 403);
+
+    const imagenConToken = await request(app)
+      .post('/api/admin/imagenes')
+      .set('Cookie', info.cookies)
+      .set('X-CSRF-Token', info.token)
+      .send({});
+    assert.equal(imagenConToken.status, 400);
   });
 });
 
@@ -430,132 +330,89 @@ describe('Seguridad · CSRF', () => {
 describe('Seguridad · Validación de entrada', () => {
   before(async () => {
     await prepararBase();
+    await crearUsuarioDePrueba('sec_val_cliente', 'Sec_Clave_2024!', 'cliente');
   });
 
   after(async () => {
-    // Los pedidos y la reseña que crean estos tests se borran: sobre la
-    // versión vulnerable quedan con total negativo o `NaN` y romperían la
-    // facturación de los tests funcionales.
     await limpiarDatosDePrueba();
   });
 
   test('no se aceptan cantidades negativas', async () => {
     const producto = await productoPorNombre('Espresso Pocillo Colombia');
-    const res = await postConToken(agente(), '/api/pedidos', {
-      mesa: '1',
-      cliente: MARCA_PRUEBA,
-      items: [{ productoId: producto.id, cantidad: -5 }],
-    });
+    const http = agente();
+    await login(http, 'sec_val_cliente', 'Sec_Clave_2024!');
 
-    if (res.status === 201) {
-      assert.ok(
-        Number(res.body.total) >= 0,
-        `Se creó un pedido con total NEGATIVO (${res.body.total}): la cantidad no se valida en el servidor.`
-      );
-      const items: PedidoItem[] = res.body.items || [];
-      const cantidades = items.map((i) => Number(i.cantidad));
-      assert.ok(
-        cantidades.every((c) => c > 0),
-        `Se guardó una cantidad no positiva (${cantidades.join(', ')}).`
-      );
-    } else {
-      assert.ok(
-        res.status >= 400 && res.status < 500,
-        `La API respondió ${res.status} en vez de rechazar la entrada inválida (debería ser 4xx).`
-      );
-    }
+    const res = await graphql(
+      http,
+      'mutation CrearPedido($input: NuevoPedidoInput!) { crearPedido(input: $input) { id total } }',
+      { input: { mesaId: 1, items: [{ productoId: String(producto.id), cantidad: -5 }] } },
+    );
+
+    assert.equal(res.body.errors[0].extensions.code, 'BAD_USER_INPUT');
   });
 
   test('no se aceptan cantidades no numéricas', async () => {
     const producto = await productoPorNombre('Espresso Pocillo Colombia');
-    const res = await postConToken(agente(), '/api/pedidos', {
-      mesa: '1',
-      cliente: MARCA_PRUEBA,
-      items: [{ productoId: producto.id, cantidad: 'muchos' }],
-    });
+    const http = agente();
+    await login(http, 'sec_val_cliente', 'Sec_Clave_2024!');
 
-    if (res.status === 201) {
-      assert.ok(
-        Number.isFinite(Number(res.body.total)),
-        `Se creó un pedido con total inválido (${res.body.total}).`
-      );
-    } else {
-      assert.ok(
-        res.status >= 400 && res.status < 500,
-        `La API respondió ${res.status} (500 = el servidor no validó el tipo de la cantidad).`
-      );
-    }
+    const res = await graphql(
+      http,
+      'mutation CrearPedido($input: NuevoPedidoInput!) { crearPedido(input: $input) { id total } }',
+      { input: { mesaId: 1, items: [{ productoId: String(producto.id), cantidad: 'muchos' }] } },
+    );
+
+    assert.equal(res.body.errors[0].extensions.code, 'BAD_USER_INPUT');
   });
 
   test('se rechazan los items de pedido que no son objetos válidos', async () => {
+    const http = agente();
+    await login(http, 'sec_val_cliente', 'Sec_Clave_2024!');
+
     for (const item of [null, 'producto', []]) {
-      const res = await postConToken(agente(), '/api/pedidos', {
-        mesa: '1',
-        cliente: MARCA_PRUEBA,
-        items: [item],
-      });
-      assert.equal(res.status, 400);
-      assert.equal(res.body.error, 'El producto solicitado no es válido.');
+      const res = await graphql(
+        http,
+        'mutation CrearPedido($input: NuevoPedidoInput!) { crearPedido(input: $input) { id } }',
+        { input: { mesaId: 1, items: [item] } },
+      );
+      assert.equal(res.body.errors[0].extensions.code, 'BAD_USER_INPUT');
     }
   });
 
   test('no se aceptan reseñas sin límite de longitud', async () => {
-    const res = await postConToken(agente(), '/api/comentarios', {
-      autor: MARCA_PRUEBA,
-      texto: 'A'.repeat(5000),
-      calificacion: 5,
-    });
+    const http = agente();
+    await login(http, 'sec_val_cliente', 'Sec_Clave_2024!');
 
-    if (res.status === 201) {
-      assert.ok(
-        (res.body.texto || '').length <= 1000,
-        `Se guardó una reseña de ${(res.body.texto || '').length} caracteres: falta el límite de longitud en el servidor.`
-      );
-    } else {
-      assert.ok(
-        res.status >= 400 && res.status < 500,
-        `La API respondió ${res.status} en vez de rechazar la reseña.`
-      );
-    }
+    const res = await graphql(
+      http,
+      'mutation CrearResena($texto: String!, $puntaje: Int!) { crearResena(texto: $texto, puntaje: $puntaje) { id } }',
+      { texto: 'A'.repeat(5000), puntaje: 5 },
+    );
+
+    assert.equal(res.body.errors[0].extensions.code, 'BAD_USER_INPUT');
   });
 
   test('no se aceptan archivos ejecutables ni se escribe fuera de uploads', async () => {
     await crearUsuarioDePrueba('sec_upload', 'Sec_Clave_2024!', 'admin');
     const { cookies } = await autenticar('sec_upload', 'Sec_Clave_2024!');
-    const info = await obtenerTokenCsrf(conSesion(cookies));
-    const http = conSesion(unirCookies(cookies, info ? info.cookies : ''));
-    const token = info ? info.token : '';
+    const info = await obtenerTokenCsrf(cookies);
+    assert.ok(info);
 
     const contenido = Buffer.from('<script>alert(1)</script>').toString('base64');
 
-    const res = await http
-      .post('/api/admin/imagenes', { nombre: 'prueba.html', contenidoBase64: contenido })
-      .set('X-CSRF-Token', token);
+    const res = await request(app)
+      .post('/api/admin/imagenes')
+      .set('Cookie', info.cookies)
+      .set('X-CSRF-Token', info.token)
+      .send({ nombre: 'prueba.html', contenidoBase64: contenido });
 
-    if (res.status === 200) {
-      assert.ok(
-        !/\.html?($|\?)/i.test(res.body.url || ''),
-        `Se aceptó un archivo .html y se sirvió como ${res.body.url}: se puede ejecutar HTML desde el propio origen.`
-      );
-      assert.ok(
-        !/\.\./.test(res.body.url || ''),
-        `La URL de la subida contiene rutas relativas: ${res.body.url}`
-      );
-    } else {
-      assert.ok(
-        res.status >= 400 && res.status < 500,
-        `La API respondió ${res.status} en vez de rechazar el archivo.`
-      );
-    }
+    assert.ok(res.status >= 400 && res.status < 500, `Debió rechazar .html, respondió ${res.status}`);
 
-    // Path traversal: el nombre del cliente no puede escribir fuera de uploads.
-    const nombreMalicioso = '../../pwned-prueba.html';
-    await http
-      .post('/api/admin/imagenes', {
-        nombre: nombreMalicioso,
-        contenidoBase64: contenido,
-      })
-      .set('X-CSRF-Token', token);
+    await request(app)
+      .post('/api/admin/imagenes')
+      .set('Cookie', info.cookies)
+      .set('X-CSRF-Token', info.token)
+      .send({ nombre: '../../pwned-prueba.html', contenidoBase64: contenido });
 
     const posibles = [
       path.join(__dirname, '..', '..', 'pwned-prueba.html'),
@@ -563,10 +420,7 @@ describe('Seguridad · Validación de entrada', () => {
       path.join(path.sep, 'pwned-prueba.html'),
     ];
     for (const destino of posibles) {
-      assert.ok(
-        !fs.existsSync(destino),
-        `La subida con path traversal escribió fuera de la carpeta uploads: ${destino}`
-      );
+      assert.ok(!fs.existsSync(destino), `La subida escribió fuera de uploads: ${destino}`);
     }
   });
 });
@@ -583,20 +437,13 @@ describe('Seguridad · Autenticación y sesiones', () => {
   });
 
   test('las contraseñas NO se guardan en texto plano', async () => {
-    const { rows } = await db.query('SELECT username, password FROM usuarios');
-
+    const { rows } = await db.query<{ username: string; password: string }>(
+      'SELECT username, password FROM usuarios',
+    );
     const enClaro = rows.filter(
-      (u) => typeof u.password !== 'string' || !/^\$2[aby]\$\d{2}\$/.test(u.password)
+      (u) => typeof u.password !== 'string' || !/^\$2[aby]\$\d{2}\$/.test(u.password),
     );
-
-    assert.equal(
-      enClaro.length,
-      0,
-      `Contraseñas sin hashear: ${enClaro.map((u) => u.username).join(', ')}. ` +
-        'Usá bcryptjs (bcrypt.hash / bcrypt.compare). Si la base ya tenía las contraseñas en claro, ' +
-        'regenerala con `docker compose down -v && docker compose up -d` o hacé que la carga inicial ' +
-        'actualice los hashes.'
-    );
+    assert.equal(enClaro.length, 0, `Contraseñas sin hashear: ${enClaro.map((u) => u.username).join(', ')}`);
   });
 
   test('la cookie de sesión lleva HttpOnly, Secure y SameSite', async () => {
@@ -607,109 +454,87 @@ describe('Seguridad · Autenticación y sesiones', () => {
     assert.ok(/HttpOnly/i.test(cookie), `La cookie de sesión no tiene HttpOnly: ${cookie}`);
     assert.ok(/SameSite/i.test(cookie), `La cookie de sesión no tiene SameSite: ${cookie}`);
 
-    // La bandera Secure tiene que estar configurada. En producción se envía
-    // siempre; en desarrollo se activa por entorno, para que la demo local
-    // (curl / Postman) siga funcionando sobre HTTP plano.
     if (process.env.NODE_ENV === 'production') {
       assert.ok(/Secure/i.test(cookie), `La cookie de sesión no tiene Secure: ${cookie}`);
     } else {
       const fuente = fs.readFileSync(
         path.join(__dirname, '..', 'src', 'middleware', 'sesion.ts'),
-        'utf8'
+        'utf8',
       );
-      assert.ok(
-        /secure\s*:/.test(fuente),
-        'La cookie de sesión no configura la bandera Secure (src/middleware/sesion.ts).'
-      );
+      assert.ok(/secure\s*:/.test(fuente), 'Falta configurar secure en src/middleware/sesion.ts.');
     }
   });
 
   test('el identificador de sesión es aleatorio y no predecible', async () => {
     await crearUsuarioDePrueba('sec_sid', 'Sec_Clave_2024!', 'barista');
 
-    const ids = [];
+    const ids: Array<string | null> = [];
     for (let i = 0; i < 3; i++) {
       const { res } = await autenticar('sec_sid', 'Sec_Clave_2024!');
       ids.push(valorSid(cookieCruda(res)));
     }
 
-    assert.equal(
-      new Set(ids).size,
-      3,
-      `Dos sesiones comparten identificador: ${ids.join(', ')}`
-    );
-
-    ids.forEach((id) => {
-      assert.ok(id, 'No se pudo leer el identificador de la cookie de sesión.');
-      assert.ok(!/^\d+$/.test(id), `El identificador de sesión "${id}" es numérico: se adivina al instante.`);
-      assert.ok(!/^sesion[-_]?\d+$/i.test(id), `El identificador de sesión "${id}" es un contador.`);
-      assert.ok(id.length >= 16, `El identificador de sesión "${id}" es demasiado corto (${id.length} caracteres).`);
-    });
+    assert.equal(new Set(ids).size, 3, `Dos sesiones comparten identificador: ${ids.join(', ')}`);
+    for (const id of ids) {
+      assert.ok(id, 'No se pudo leer sid.');
+      assert.ok(!/^\d+$/.test(id), 'sid numérico.');
+      assert.ok(!/^sesion[-_]?\d+$/i.test(id), 'sid contador.');
+      assert.ok(id.length >= 16, 'sid demasiado corto.');
+    }
   });
 
   test('el logout invalida la sesión en el servidor', async () => {
     await crearUsuarioDePrueba('sec_logout', 'Sec_Clave_2024!', 'barista');
 
     const { res: loginRes, cookies, sid } = await autenticar('sec_logout', 'Sec_Clave_2024!');
-    assert.equal(loginRes.status, 200, 'No se pudo iniciar sesión con el usuario de prueba.');
-    assert.ok(sid, 'No se pudo leer la cookie de sesión.');
+    assert.equal(loginRes.body.errors, undefined);
+    assert.ok(sid);
 
-    const antes = await request(app).get('/api/auth/yo').set('Cookie', `sid=${sid}`);
-    assert.equal(antes.status, 200, 'La sesión no estaba activa antes del logout.');
+    const antes = await postGraphql(`sid=${sid}`, 'query Yo { yo { id } }');
+    assert.ok(antes.body.data.yo, 'La sesión no estaba activa antes del logout.');
 
-    const info = await obtenerTokenCsrf(conSesion(cookies));
-    await request(app)
-      .post('/api/auth/logout')
-      .set('Cookie', unirCookies(cookies, info ? info.cookies : ''))
-      .set('X-CSRF-Token', info ? info.token : '')
-      .send(info ? { _csrf: info.token } : {});
+    const info = await obtenerTokenCsrf(cookies);
+    assert.ok(info);
+    await postGraphql(info.cookies, 'mutation Logout { logout }')
+      .set('X-CSRF-Token', info.token);
 
-    const despues = await request(app).get('/api/auth/yo').set('Cookie', `sid=${sid}`);
-    assert.equal(
-      despues.status,
-      401,
-      'La sesión sigue viva en el servidor después del logout: hay que borrarla del almacén de sesiones, no sólo la cookie.'
-    );
+    const despues = await postGraphql(`sid=${sid}`, 'query Yo { yo { id } }');
+    assert.equal(despues.body.data.yo, null, 'La sesión siguió viva tras el logout.');
   });
 
-  test('un usuario sin rol admin NO puede entrar al panel', async () => {
-    const { res } = await crearUsuarioDePrueba('sec_autoriz', 'Sec_Clave_2024!', 'cliente');
-    assert.equal(res.status, 200, 'No se pudo iniciar sesión con el usuario de prueba.');
-
+  test('un usuario sin rol admin NO puede acceder a operaciones administrativas', async () => {
+    await crearUsuarioDePrueba('sec_autoriz', 'Sec_Clave_2024!', 'cliente');
     const { cookies } = await autenticar('sec_autoriz', 'Sec_Clave_2024!');
-    const http = conSesion(cookies);
 
-    for (const [metodo, ruta] of [
-      ['get', '/api/admin/usuarios'],
-      ['get', '/api/admin/productos'],
-    ] as const) {
-      const res = await http[metodo](ruta);
-      assert.ok(
-        res.status === 403 || res.status === 401,
-        `Un usuario con rol "cliente" accedió a ${ruta} (status ${res.status}): falta el control de roles.`
-      );
+    for (const query of [
+      'query Usuarios { usuarios { id } }',
+      'query ProductosAdmin { productosAdmin { id } }',
+    ]) {
+      const res = await postGraphql(cookies, query);
+      assert.equal(res.body.errors[0].extensions.code, 'FORBIDDEN');
     }
   });
 
   test('un usuario NO puede cambiar su propio rol a admin', async () => {
-    const { res, id } = await crearUsuarioDePrueba('sec_escalada', 'Sec_Clave_2024!', 'cliente');
-    assert.equal(res.status, 200, 'No se pudo iniciar sesión con el usuario de prueba.');
-    assert.ok(id, 'No se pudo obtener el id del usuario de prueba.');
+    const { id } = await crearUsuarioDePrueba('sec_escalada', 'Sec_Clave_2024!', 'cliente');
+    assert.ok(id);
 
     const { cookies } = await autenticar('sec_escalada', 'Sec_Clave_2024!');
-    const http = conSesion(cookies);
-    const info = await obtenerTokenCsrf(http);
+    const info = await obtenerTokenCsrf(cookies);
     assert.ok(info);
-    const intento = await http.put(`/api/admin/usuarios/${id}`, { rol: 'admin' })
-      .set('X-CSRF-Token', info.token);
-    assert.equal(intento.status, 403);
 
-    const { rows } = await db.query('SELECT rol FROM usuarios WHERE username = $1', ['sec_escalada']);
-    assert.equal(
-      rows[0].rol,
-      'cliente',
-      `El usuario se auto-asignó el rol "${rows[0].rol}": escalada de privilegios sin verificar el rol de quien lo pide.`
+    const intento = await postGraphql(
+      info.cookies,
+      'mutation CambiarRol($usuarioId: ID!, $rol: Rol!) { cambiarRol(usuarioId: $usuarioId, rol: $rol) { id } }',
+      { usuarioId: String(id), rol: 'ADMIN' },
+    ).set('X-CSRF-Token', info.token);
+    assert.equal(intento.body.errors[0].extensions.code, 'FORBIDDEN');
+
+    const { rows } = await db.query<{ rol: string }>(
+      'SELECT rol FROM usuarios WHERE username = $1',
+      ['sec_escalada'],
     );
+    assert.equal(rows[0].rol, 'cliente');
   });
 });
 
@@ -724,40 +549,23 @@ describe('Seguridad · Inyección de comandos', () => {
     await limpiarDatosDePrueba();
   });
 
-  test('el endpoint de conexión NO ejecuta el comando inyectado', async () => {
+  test('el resolver de conexión NO ejecuta comandos inyectados ni encadenados', async () => {
     await crearUsuarioDePrueba('sec_cmd', 'Sec_Clave_2024!', 'admin');
     const { cookies } = await autenticar('sec_cmd', 'Sec_Clave_2024!');
-    const info = await obtenerTokenCsrf(conSesion(cookies));
-    const http = conSesion(unirCookies(cookies, info ? info.cookies : ''));
+    const info = await obtenerTokenCsrf(cookies);
+    assert.ok(info);
 
-    const marcador = 'INYECCION_DETECTADA';
-    const res = await http
-      .post('/api/admin/probar-conexion', { host: `127.0.0.1; echo ${marcador}` })
-      .set('X-CSRF-Token', info ? info.token : '');
+    for (const host of ['127.0.0.1; echo INYECCION_DETECTADA', '127.0.0.1 && id']) {
+      const res: request.Response = await postGraphql(
+        info.cookies,
+        'mutation Probar($host: String!) { probarConexion(host: $host) }',
+        { host },
+      ).set('X-CSRF-Token', info.token);
 
-    const salida = `${res.body.salida || ''}\n${res.body.error || ''}`;
-    assert.ok(
-      !salida.includes(marcador),
-      `El comando inyectado se ejecutó y devolvió "${marcador}". Usá spawn() con argumentos separados y shell:false, ` +
-        'y validá el host contra una lista blanca.'
-    );
-  });
-
-  test('el endpoint de conexión NO ejecuta un segundo comando encadenado', async () => {
-    await crearUsuarioDePrueba('sec_cmd2', 'Sec_Clave_2024!', 'admin');
-    const { cookies } = await autenticar('sec_cmd2', 'Sec_Clave_2024!');
-    const info = await obtenerTokenCsrf(conSesion(cookies));
-    const http = conSesion(unirCookies(cookies, info ? info.cookies : ''));
-
-    const res = await http
-      .post('/api/admin/probar-conexion', { host: '127.0.0.1 && id' })
-      .set('X-CSRF-Token', info ? info.token : '');
-
-    const salida = `${res.body.salida || ''}\n${res.body.error || ''}`;
-    assert.ok(
-      !salida.includes('uid='),
-      `El comando "id" se ejecutó dentro del servidor: ${salida}`
-    );
+      assert.equal(res.body.errors[0].extensions.code, 'BAD_USER_INPUT');
+      assert.ok(!cuerpo(res).includes('INYECCION_DETECTADA'));
+      assert.ok(!cuerpo(res).includes('uid='));
+    }
   });
 });
 
@@ -768,62 +576,47 @@ describe('Seguridad · Configuración y exposición de información', () => {
     await prepararBase();
   });
 
-  test('el endpoint de diagnóstico NO expone secretos', async () => {
-    const res = await request(app).get('/api/_diagnostico');
-    const texto = cuerpo(res);
+  test('el diagnóstico REST quedó retirado (404) y diagnosticoAdmin exige ADMIN sin exponer secretos', async () => {
+    const rest = await request(app).get('/api/_diagnostico');
+    assert.equal(rest.status, 404);
 
-    if (res.status === 200) {
-      assert.ok(
-        !/"password"\s*:/i.test(texto),
-        `El diagnóstico expone contraseñas: ${texto.slice(0, 200)}`
-      );
-      assert.ok(
-        !/DB_PASSWORD/.test(texto),
-        'El diagnóstico expone el process.env completo (incluye DB_PASSWORD).'
-      );
-      assert.ok(
-        !/postgres/.test(texto),
-        'El diagnóstico expone las credenciales de la base de datos.'
-      );
-    } else {
-      assert.ok(
-        res.status === 401 || res.status === 403 || res.status === 404,
-        `El endpoint de diagnóstico respondió ${res.status}: debería estar protegido o eliminado.`
-      );
-    }
+    const anonimo = await graphql(agente(), 'query Diag { diagnosticoAdmin { mensaje version } }');
+    assert.equal(anonimo.body.errors[0].extensions.code, 'UNAUTHENTICATED');
+
+    await crearUsuarioDePrueba('sec_diag_admin', 'Sec_Clave_2024!', 'admin');
+    const http = agente();
+    await login(http, 'sec_diag_admin', 'Sec_Clave_2024!');
+    const admin = await graphql(http, 'query Diag { diagnosticoAdmin { mensaje version } }');
+    const texto = cuerpo(admin);
+    assert.ok(!/DB_PASSWORD|postgres|"password"\s*:/i.test(texto));
   });
 
   test('la API NO devuelve stack traces al cliente', async () => {
-    const res = await postConToken(agente(), '/api/pedidos', {
-      mesa: '1',
-      cliente: 'Prueba',
-      items: [{ productoId: 999999, cantidad: 1 }],
-    });
+    await crearUsuarioDePrueba('sec_stack_cli', 'Sec_Clave_2024!', 'cliente');
+    const http = agente();
+    await login(http, 'sec_stack_cli', 'Sec_Clave_2024!');
+
+    const res = await graphql(
+      http,
+      'mutation CrearPedido($input: NuevoPedidoInput!) { crearPedido(input: $input) { id } }',
+      { input: { mesaId: 1, items: [{ productoId: '999999', cantidad: 1 }] } },
+    );
     const texto = cuerpo(res);
 
-    assert.ok(!/"stack"/.test(texto), 'La respuesta incluye el stack trace del error.');
-    assert.ok(
-      !/\bat\s+\S+:\d+:\d+/.test(texto),
-      `La respuesta incluye trazas de archivos: ${texto.slice(0, 200)}`
-    );
+    assert.ok(!/"stack"/.test(texto), 'La respuesta incluye stack trace.');
+    assert.ok(!/\bat\s+\S+:\d+:\d+/.test(texto), 'La respuesta incluye trazas de archivos.');
   });
 
   test('el sitio envía cabeceras de seguridad', async () => {
     const res = await request(app).get('/');
     const headers = res.headers;
 
-    assert.ok(
-      headers['content-security-policy'],
-      'Falta la cabecera Content-Security-Policy (probá helmet con contentSecurityPolicy).'
-    );
-    assert.ok(
-      /nosniff/i.test(headers['x-content-type-options'] || ''),
-      'Falta X-Content-Type-Options: nosniff.'
-    );
+    assert.ok(headers['content-security-policy'], 'Falta Content-Security-Policy.');
+    assert.ok(/nosniff/i.test(headers['x-content-type-options'] || ''), 'Falta X-Content-Type-Options: nosniff.');
     assert.ok(
       headers['x-frame-options'] || /frame-ancestors/i.test(headers['content-security-policy'] || ''),
-      'Falta la protección contra clickjacking (X-Frame-Options o frame-ancestors).'
+      'Falta protección contra clickjacking.',
     );
-    assert.ok(headers['referrer-policy'], 'Falta la cabecera Referrer-Policy.');
+    assert.ok(headers['referrer-policy'], 'Falta Referrer-Policy.');
   });
 });
