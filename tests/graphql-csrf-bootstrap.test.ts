@@ -56,6 +56,19 @@ describe('CA-12: bootstrap CSRF por GraphQL', () => {
     expect(resultado.body.data.login.rol).toBe('ADMIN');
   });
 
+  it('CA-12: los aliases de una solicitud anonima comparten el token de su cookie', async () => {
+    const agente = request.agent(app);
+    const respuesta = await agente.post('/graphql')
+      .send({ query: 'query Tokens { primero: tokenCsrf segundo: tokenCsrf }' });
+
+    expect(respuesta.body.errors).toBeUndefined();
+    expect(respuesta.body.data.primero === respuesta.body.data.segundo).toBe(true);
+    const resultado = await agente.post('/graphql')
+      .set('X-CSRF-Token', respuesta.body.data.primero).send(login);
+    expect(resultado.body.errors).toBeUndefined();
+    expect(resultado.body.data.login.rol).toBe('ADMIN');
+  });
+
   it('el cliente obtiene el token mediante GraphQL antes de enviar una mutacion', async () => {
     type Opciones = { body?: string; headers?: Record<string, string> };
     const fetch = vi.fn(async (url: string, opciones?: Opciones) => {

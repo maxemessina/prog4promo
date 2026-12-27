@@ -89,4 +89,44 @@ describe('Cliente GraphQL: bootstrap CSRF', () => {
       expect(String(resultados[1].reason)).not.toContain('token-sesion');
     }
   });
+
+  it('CA-14: la subida concurrente espera el cambio de sesion antes de obtener su token', async () => {
+    let tokenActual = 'token-anonimo';
+    let liberarLogin: () => void = () => { throw new Error('Login no iniciado'); };
+    let avisarLogin: () => void = () => { throw new Error('Espera no preparada'); };
+    const loginIniciado = new Promise<void>((resolver) => { avisarLogin = resolver; });
+    const esperaLogin = new Promise<void>((resolver) => { liberarLogin = resolver; });
+    const tokensSubida: string[] = [];
+    const fetch = vi.fn(async (_url: string, opciones?: Opciones) => {
+      const cuerpo = JSON.parse(opciones?.body ?? '{}');
+      if (cuerpo.query.includes('tokenCsrf')) return respuesta({ data: { tokenCsrf: tokenActual } });
+      expect(new Headers(opciones?.headers).get('X-CSRF-Token')).toBe('token-anonimo');
+      tokenActual = 'token-sesion';
+      avisarLogin();
+      await esperaLogin;
+      return respuesta({ data: { login: { id: '1' } } });
+    });
+    const ventana: {
+      consultar?: Consultar;
+      conTokenCsrf?: (accion: (token: string) => Promise<boolean>) => Promise<boolean>;
+    } = {};
+    const codigo = readFileSync(path.resolve(process.cwd(), 'src/public/js/graphql.js'), 'utf8');
+    vm.runInNewContext(codigo, { window: ventana, fetch, Headers, Promise });
+    expect(ventana.consultar).toBeTypeOf('function');
+    expect(ventana.conTokenCsrf).toBeTypeOf('function');
+
+    const inicio = ventana.consultar!('mutation Login { login(usuario: "u", contrasena: "p") { id } }');
+    await loginIniciado;
+    const subida = ventana.conTokenCsrf!(async (token) => {
+      tokensSubida.push(token);
+      return true;
+    });
+    await Promise.resolve();
+    expect(tokensSubida).toEqual([]);
+    liberarLogin();
+
+    await expect(inicio).resolves.toEqual({ login: { id: '1' } });
+    await expect(subida).resolves.toBe(true);
+    expect(tokensSubida).toEqual(['token-sesion']);
+  });
 });

@@ -1,4 +1,6 @@
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -8,6 +10,7 @@ vi.mock('../src/services/usuarios.service', async (importOriginal) => {
 });
 
 import app from '../src/app';
+import config from '../src/config';
 import { sesiones } from '../src/middleware/sesion';
 import * as usuarios from '../src/services/usuarios.service';
 
@@ -148,5 +151,33 @@ describe('TFGCO-17: cambios de sesion y proteccion de imagenes', () => {
     expect(cierre.status).toBe(200);
     expect(cierre.body.errors).toBeUndefined();
     expect(cierre.body.data.logout).toBe(true);
+  });
+
+  it('CA-16: guarda una imagen valida en un directorio temporal aislado', async () => {
+    const directorio = fs.mkdtempSync(path.join(os.tmpdir(), 'tfgco17-csrf-upload-'));
+    const anterior = config.uploadsDir;
+    config.uploadsDir = directorio;
+    try {
+      const agente = request.agent(app);
+      const tokenAnonimo = await obtenerToken(agente);
+      await iniciarSesion(agente, tokenAnonimo);
+      const tokenSesion = await obtenerToken(agente);
+      const subida = await agente.post('/api/admin/imagenes')
+        .set('X-CSRF-Token', tokenSesion).send(imagen);
+
+      expect(subida.status).toBe(200);
+      expect(subida.body.url).toMatch(/^\/uploads\/[a-f0-9-]+\.png$/);
+      const nombre = path.basename(subida.body.url);
+      expect(fs.readdirSync(directorio)).toEqual([nombre]);
+      expect(fs.readFileSync(path.join(directorio, nombre)))
+        .toEqual(Buffer.from(imagen.contenidoBase64, 'base64'));
+    } finally {
+      config.uploadsDir = anterior;
+      for (const nombre of fs.readdirSync(directorio)) {
+        if (!/^[a-f0-9-]+\.png$/.test(nombre)) throw new Error('Archivo temporal inesperado.');
+        fs.unlinkSync(path.join(directorio, nombre));
+      }
+      fs.rmdirSync(directorio);
+    }
   });
 });
