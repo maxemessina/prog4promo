@@ -1,14 +1,15 @@
 # ☕ Cafetería Origen — proyecto didáctico de Ciberseguridad
 
-> Sitio web + API de una cafetería de especialidad **deliberadamente vulnerable**,
-> para el práctico de **Redes y Seguridad (Programación IV)**.
+> Sitio web + API de una cafetería de especialidad para el práctico de
+> **Redes y Seguridad (Programación IV)**. El TP4 partió de una aplicación
+> deliberadamente vulnerable; el TP final agrega correcciones y GraphQL.
 >
 > La historia es la de **Valentina**, que abrió una cafetería de especialidad y
 > necesita ordenar los pedidos que hoy anota en un cuaderno.
 
-El proyecto **funciona**: la web anda, la API responde, los pedidos se calculan
-y los tests pasan. Sobre esa base hay **fallas de seguridad reales** (OWASP Top 10)
-que los alumnos tienen que encontrar, observar, explicar y corregir.
+El proyecto conserva parte de la documentación histórica del TP4. Sus
+descripciones de vulnerabilidades y de funcionalidades pendientes reflejan
+el punto de partida y no deben tomarse como una auditoría del estado actual.
 
 ## TP final: especificaciones y TDD
 
@@ -34,28 +35,199 @@ Para trabajar fuera de Docker se necesita **Node.js 22.20.0 o superior**.
 Instalar las dependencias con `npm ci`; Docker utiliza Node.js 22 e instala
 las versiones fijadas en `package-lock.json`.
 
-`POST /graphql` esta en migracion: el SDL contiene las operaciones ya
-implementadas y siguen pendientes otras funcionalidades y controles. No usar
-esta version en produccion.
-Cada solicitud usa la sesion vigente del TP4 en su propio contexto; sin una
-sesion valida, el contexto contiene `sesion: null`.
-Los errores internos de GraphQL devuelven un mensaje generico y se registran
-sin detalles sensibles; los controles de seguridad restantes siguen pendientes.
-La sintaxis, validacion y variables invalidas de GraphQL responden con
-`BAD_USER_INPUT` y un mensaje en castellano.
-Los resolvers de `Query` y `Mutation` estan separados en `src/graphql/resolvers/`;
-las operaciones pendientes se incorporan en sus respectivos tickets.
+`POST /graphql` implementa las consultas y mutaciones del SDL en
+[`src/graphql/schema.graphql`](src/graphql/schema.graphql). Cada solicitud
+utiliza su propia sesión y loaders; sin sesión válida, el contexto contiene
+`sesion: null`. Las mutaciones requieren el token CSRF vigente y la cookie de
+sesión correspondiente. Los errores internos devuelven un mensaje genérico.
+Las defensas y sus límites se describen en
+[`SEGURIDAD-GRAPHQL.md`](SEGURIDAD-GRAPHQL.md).
 
-Las consultas administrativas `resumenVentasAdmin` y `ventasVariedadAdmin`
-requieren ADMIN. La segunda pagina por `despuesProductoId` y acepta limites de
-1 a 100; sus importes y cantidades se devuelven como texto decimal exacto.
-El panel ya usa GraphQL para esos reportes, el cambio de contraseña propia y
-el diagnóstico administrativo. Consulta todas las páginas de ventas y muestra
-los importes sin convertirlos a punto flotante. La gestión de productos y el
-endpoint REST del token CSRF siguen disponibles durante la migración. El
-cliente compartido obtiene el token mediante `tokenCsrf` para mutaciones y
-subida de imágenes, y serializa estas operaciones para evitar reutilizar un
-token de un contexto de sesión anterior.
+### Operaciones GraphQL
+
+El SDL enlazado es la referencia completa de argumentos, tipos y nulabilidad.
+Las operaciones disponibles son:
+
+| Tipo | Operación | Uso |
+|---|---|---|
+| Query | `productos`, `producto` | Catálogo público y filtros parametrizados |
+| Query | `pedido`, `pedidos`, `colaBarra` | Pedidos y cola de la barra |
+| Query | `resenas` | Reseñas públicas |
+| Query | `reportePorOrigen`, `usuarios` | Reporte por origen y listado de usuarios (`ADMIN`) |
+| Query | `productosAdmin`, `resumenVentasAdmin`, `ventasVariedadAdmin`, `diagnosticoAdmin` | Gestión y reportes del panel administrativo (`ADMIN`) |
+| Query | `yo`, `tokenCsrf` | Usuario de la sesión actual (`null` si anónimo) y bootstrap CSRF |
+| Mutation | `login`, `logout` | Inicio y cierre de sesión con cookie |
+| Mutation | `crearPedido`, `cambiarEstadoPedido` | Creación y avance de estado de pedidos |
+| Mutation | `crearResena` | Crear una reseña (usuario logueado) |
+| Mutation | `crearProductoAdmin`, `actualizarProductoAdmin`, `desactivarProductoAdmin` | Alta, edición y baja lógica de productos (`ADMIN`) |
+| Mutation | `cambiarRol`, `cambiarMiContrasena`, `probarConexion` | Administración segura (`ADMIN`) |
+
+Las operaciones y relaciones protegidas comprueban la sesión y el rol en sus
+resolvers; por ejemplo, `Mesa.pedidos` requiere `MOZO`, `BARISTA` o `ADMIN`.
+Toda la API funcional vive en `POST /graphql`; bajo `/api/*` únicamente se
+conservan `GET /api/salud` (healthcheck) y `POST /api/admin/imagenes` (subida
+de imágenes del panel con sesión, rol `ADMIN`, CSRF y validación de tipo/tamaño).
+
+#### Ejemplos con operaciones nombradas y variables
+
+Estos ejemplos corresponden al SDL final (`src/graphql/schema.graphql`). Enviar
+por `POST /graphql` un objeto JSON con `query`, `operationName` y `variables`;
+elegir una sola operación del bloque por solicitud. Los IDs son ejemplos: deben
+reemplazarse por registros existentes de una base de prueba aislada.
+
+Las mutaciones requieren cookie y token CSRF vigente. El token se obtiene
+mediante `query TokenCsrf { tokenCsrf }` en `POST /graphql` y se envía en la
+cabecera `X-CSRF-Token`, conservando las cookies; después de iniciar o cerrar
+sesión hay que obtener uno nuevo. No publicar contraseñas, cookies ni tokens en
+capturas o logs. Las operaciones administrativas requieren `ADMIN`; la cola
+admite `BARISTA` o `ADMIN`, y la lista de pedidos admite `MOZO`, `BARISTA` o
+`ADMIN`. Crear pedidos requiere `CLIENTE`, `MOZO` o `ADMIN`; cambiar estados
+requiere `BARISTA` o `ADMIN`. Crear una reseña requiere sesión.
+
+```graphql
+query TokenCsrf {
+  tokenCsrf
+}
+
+query Productos($filtro: FiltroProductos, $limit: Int) {
+  productos(filtro: $filtro, limit: $limit) { id nombre tipo precio }
+}
+
+query Producto($id: ID!) {
+  producto(id: $id) { id nombre tipo precio }
+}
+
+query Pedido($id: ID!) {
+  pedido(id: $id) { id estado total mesa { numero } }
+}
+
+query Pedidos($limit: Int) {
+  pedidos(limit: $limit) { id estado total }
+}
+
+query ColaBarra($limit: Int) {
+  colaBarra(limit: $limit) { id estado total items { cantidad producto { nombre } } }
+}
+
+query Resenas($limit: Int) {
+  resenas(limit: $limit) { autor texto puntaje }
+}
+
+query ReportePorOrigen($desde: String, $hasta: String, $limit: Int) {
+  reportePorOrigen(desde: $desde, hasta: $hasta, limit: $limit) {
+    origen unidades facturado
+  }
+}
+
+query Usuarios($limit: Int) {
+  usuarios(limit: $limit) { id usuario rol }
+}
+
+query ProductosAdmin($despuesId: ID, $limit: Int) {
+  productosAdmin(despuesId: $despuesId, limit: $limit) {
+    id nombre tipo variedad tamanio gramosCafe precioBase precioPorGramo descripcion precio
+  }
+}
+
+query ResumenVentasAdmin {
+  resumenVentasAdmin {
+    facturado pedidos ticketPromedio
+    masVendido { id nombre tipo unidades }
+    cantidadPorTipo { tipo unidades }
+  }
+}
+
+query VentasVariedadAdmin($variedad: String!, $despuesProductoId: ID, $limit: Int) {
+  ventasVariedadAdmin(variedad: $variedad, despuesProductoId: $despuesProductoId, limit: $limit) {
+    productoId variedad nombre unidades total
+  }
+}
+
+query DiagnosticoAdmin {
+  diagnosticoAdmin { mensaje version }
+}
+
+query Yo {
+  yo { id usuario rol }
+}
+
+mutation Login($usuario: String!, $contrasena: String!) {
+  login(usuario: $usuario, contrasena: $contrasena) { id usuario rol }
+}
+
+mutation Logout {
+  logout
+}
+
+mutation CrearPedido($input: NuevoPedidoInput!) {
+  crearPedido(input: $input) { id estado total }
+}
+
+mutation CambiarEstadoPedido($id: ID!, $estado: EstadoPedido!) {
+  cambiarEstadoPedido(id: $id, estado: $estado) { id estado }
+}
+
+mutation CrearResena($texto: String!, $puntaje: Int!) {
+  crearResena(texto: $texto, puntaje: $puntaje) { id texto puntaje }
+}
+
+mutation CrearProductoAdmin($input: DatosProductoAdminInput!) {
+  crearProductoAdmin(input: $input) { id nombre precio }
+}
+
+mutation ActualizarProductoAdmin($id: ID!, $input: DatosProductoAdminInput!) {
+  actualizarProductoAdmin(id: $id, input: $input) { id nombre precio }
+}
+
+mutation DesactivarProductoAdmin($id: ID!) {
+  desactivarProductoAdmin(id: $id)
+}
+
+mutation CambiarRol($usuarioId: ID!, $rol: Rol!) {
+  cambiarRol(usuarioId: $usuarioId, rol: $rol) { id usuario rol }
+}
+
+mutation CambiarMiContrasena($nueva: String!) {
+  cambiarMiContrasena(nueva: $nueva)
+}
+
+mutation ProbarConexion($host: String!) {
+  probarConexion(host: $host)
+}
+```
+
+| `operationName` | Ejemplo de `variables` |
+|---|---|
+| `TokenCsrf`, `Yo`, `Logout`, `ResumenVentasAdmin`, `DiagnosticoAdmin` | `{}` |
+| `Productos` | `{"filtro":{"tipo":"EXPRESO"},"limit":20}` |
+| `Producto`, `Pedido`, `DesactivarProductoAdmin` | `{"id":"1"}` |
+| `Pedidos`, `ColaBarra`, `Resenas`, `Usuarios` | `{"limit":20}` |
+| `ProductosAdmin` | `{"despuesId":null,"limit":20}` |
+| `ReportePorOrigen` | `{"desde":"2026-01-01","hasta":"2026-12-31","limit":20}` |
+| `VentasVariedadAdmin` | `{"variedad":"Brasil","despuesProductoId":null,"limit":20}` |
+| `Login` | `{"usuario":"<usuario-de-prueba>","contrasena":"<contrasena-de-prueba>"}` |
+| `CrearPedido` | `{"input":{"mesaId":1,"items":[{"productoId":"1","cantidad":1}]}}` |
+| `CambiarEstadoPedido` | `{"id":"1","estado":"EN_PREPARACION"}` |
+| `CrearResena` | `{"texto":"Muy buen café","puntaje":5}` |
+| `CrearProductoAdmin` | `{"input":{"nombre":"Café nuevo","tipo":"EXPRESO","variedad":"Colombia","tamanio":"Mediano","gramosCafe":27,"precioBase":"2500.00","precioPorGramo":"180.00","descripcion":"Nota cítrica"}}` |
+| `ActualizarProductoAdmin` | `{"id":"1","input":{"nombre":"Café editado","tipo":"EXPRESO","variedad":"Colombia","tamanio":"Mediano","gramosCafe":27,"precioBase":"2500.00","precioPorGramo":"180.00","descripcion":"Editado"}}` |
+| `CambiarRol` | `{"usuarioId":"2","rol":"CLIENTE"}` |
+| `CambiarMiContrasena` | `{"nueva":"<nueva-clave-de-prueba>"}` |
+| `ProbarConexion` | `{"host":"localhost"}` |
+
+### Entregables del TP Final
+
+- **Reflexiones de seguridad (fallas 25–32):** [`SEGURIDAD-GRAPHQL.md`](SEGURIDAD-GRAPHQL.md)
+- **Comparativa REST vs GraphQL (medida en Chromium):** [`REST-VS-GRAPHQL.md`](REST-VS-GRAPHQL.md)
+- **Bitácora crítica de uso de IA:** [`USO-DE-IA.md`](USO-DE-IA.md)
+- **Reglas para agentes y equipo:** [`AGENTS.md`](AGENTS.md)
+- **Sesiones exportadas (SDD, TDD y seguridad):** [`docs/sesiones/`](docs/sesiones/)
+- **Especificaciones OpenSpec:** [`openspec/changes/`](openspec/changes/)
+
+Las mutaciones modifican datos salvo la prueba de conexión; ejecutar ejemplos
+solo en un entorno aislado. El cambio de estado debe respetar la transición
+actual del pedido y `CambiarRol` no permite cambiar el propio rol. Revisar
+`errors` incluso si el servidor responde HTTP 200.
 
 Al modificar el SDL, ejecutar `npm run codegen` para regenerar los tipos de
 resolvers en `src/graphql/generated/resolvers-types.ts`; no editar ese archivo
@@ -64,8 +236,9 @@ tipos auxiliares de suscripcion por `unknown`; si el plugin de resolvers produce
 `any` en otras declaraciones, la generacion falla. Verificar con
 `npm run typecheck` y `npm run test:graphql:infra`.
 Para ejecutar todas las pruebas GraphQL actuales y la compatibilidad del
-middleware CSRF, usar `npm run test:graphql`. Estas pruebas usan datos aislados
-y no requieren escribir en una base de datos.
+middleware CSRF, usar `npm run test:graphql` con una base de prueba aislada:
+algunas pruebas crean y borran datos. Verificar siempre el destino antes de
+ejecutarlas.
 La documentacion del TP4 de abajo describe la base REST existente.
 
 ---
@@ -73,9 +246,23 @@ La documentacion del TP4 de abajo describe la base REST existente.
 ## 1. Levantar el proyecto
 
 Requisitos: **Docker Desktop** (o Docker Engine + Compose v2).
+Desde la carpeta del proyecto, copiar `.env.example` a `.env` si todavía no
+existe y configurar `POSTGRES_PASSWORD` y `SESSION_SECRET` con valores propios.
+No subir `.env` al repositorio. La contraseña de `DB_PASSWORD` debe coincidir
+con la del rol `origen_app` creado en `docker/initdb`; la configuración de
+ejemplo es solo para desarrollo local aislado.
+
+```powershell
+if (-not (Test-Path -LiteralPath .env)) {
+  Copy-Item .env.example .env
+}
+```
+
+El comando no sobrescribe un `.env` existente. Verificar que los nombres de
+contenedores, red y puerto definidos en `docker-compose.yml` no estén ocupados
+por otro entorno antes de iniciar.
 
 ```bash
-cd cafeteria-origen
 docker compose up -d --build
 ```
 
@@ -114,12 +301,15 @@ docker compose restart app
 
 Hay **dos baterías**, y conviene entender la diferencia:
 
-| Comando | Qué mide | Al empezar | Al terminar |
-|---|---|---|---|
-| `npm test` | **Funcional**: el negocio (catálogo, pedidos, login, reportes) | ✔ en verde | ✔ en verde |
-| `npm run test:seguridad` | **Seguridad**: comprueba que las fallas estén corregidas | ✘ en rojo | ✔ en verde |
-| `npm run test:graphql` | Infraestructura y seguridad GraphQL actuales | — | — |
-| `npm run test:todo` | Las dos baterías y las pruebas GraphQL actuales | — | — |
+| Comando | Qué cubre | Requiere Docker |
+|---|---|---|
+| `npm test` | Unitarios, resolvers, integración HTTP sin DB y frontend (`test:graphql` + `test:frontend`) | No |
+| `npm run test:db` | Funcionales TP4 migrados a GraphQL + integración GraphQL contra PostgreSQL | Sí (base aislada) |
+| `npm run test:seguridad:graphql` | Batería GraphQL fallas 25–32, CSRF, rate limit y retiro REST | No |
+| `npm run test:seguridad` | Batería TP4 migrada a GraphQL (1–24) + `test:seguridad:graphql` (25–32) | Sí (base aislada) |
+| `npm run check:security` | Checklist estático de seguridad (37/37 controles críticos) | No |
+| `npm run test:e2e` | Recorridos Playwright en Chromium con `resetearE2E` y `sembrarE2E` | Sí (`docker-compose.test.yml`) |
+| `npm run codegen` / `npm run typecheck` | Generación de tipos de resolvers desde SDL (sin `any`) y chequeo TypeScript `strict` | No |
 
 ```bash
 docker compose -p origen-e2e -f docker-compose.test.yml exec app-test npm test
@@ -129,19 +319,16 @@ docker compose -p origen-e2e -f docker-compose.test.yml exec app-test npm run te
 ```
 
 Las baterias funcional y de seguridad escriben en la base configurada. Ejecutar
-`npm test`, `npm run test:seguridad` y `npm run test:todo` solo con una base de
-prueba aislada y despues de verificar su destino.
+`npm run test:db`, `npm run test:seguridad` y `npm run test:todo` solo con una
+base de prueba aislada y despues de verificar su destino.
 
 #### Integración de DataLoader y panel con PostgreSQL
 
-`tests/graphql-loaders-db.test.ts` comprueba las relaciones, el conteo SQL para
-1 y 20 pedidos, las claves repetidas o ausentes y el aislamiento entre usuarios
-contra PostgreSQL real. Es una prueba opcional que modifica datos: requiere
-una base **descartable y vacía**, local, llamada `origen_tfgco17_test`. Sin
-`TFGCO17_DB_INTEGRATION=true` se omite; nunca usar una base compartida.
-
-Con Docker y las dependencias de Node instaladas, abrir una ventana PowerShell
-nueva para esta prueba y, desde la raíz del proyecto, ejecutar:
+`tests/graphql-loaders-db.test.ts` y `tests/graphql-admin-panel-integracion.test.ts`
+comprueban relaciones, conteo SQL para 1 y 20 pedidos, claves repetidas o
+ausentes, aislamiento entre usuarios y CRUD del panel contra PostgreSQL real.
+Requieren una base **descartable y vacía**, local, llamada `origen_tfgco17_test`;
+sin `TFGCO17_DB_INTEGRATION=true` se omiten para no tocar bases compartidas.
 
 ```powershell
 $nombre = "tfgco17-test-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
@@ -149,14 +336,8 @@ $initdb = (Resolve-Path .\docker\initdb).Path
 docker run -d --rm --name $nombre -e POSTGRES_USER=tfgco17_test -e POSTGRES_PASSWORD=tfgco17_local_only -e POSTGRES_DB=origen_tfgco17_test -p '127.0.0.1::5432' --mount "type=bind,source=$initdb,target=/docker-entrypoint-initdb.d,readonly" postgres:16-alpine
 ```
 
-Esperar a que termine la inicialización, verificable con:
-
-```powershell
-docker logs $nombre
-```
-
-Cuando el log indique `database system is ready to accept connections` **por
-segunda vez**, ejecutar:
+Cuando `docker logs $nombre` indique `database system is ready to accept connections`
+por segunda vez:
 
 ```powershell
 $puerto = (docker port $nombre 5432/tcp).Split(':')[-1]
@@ -175,12 +356,7 @@ Remove-Item Env:\TFGCO17_DB_INTEGRATION, Env:\DB_HOST, Env:\DB_PORT, Env:\DB_NAM
 
 El contenedor publica el puerto solo en localhost y `--rm` elimina su volumen
 anónimo al detenerlo. Las contraseñas anteriores son exclusivas de esta prueba
-descartable. Si se interrumpe la prueba, detener el contenedor indicado antes de
-terminar.
-
-Estas pruebas del panel están deshabilitadas sin `TFGCO17_DB_INTEGRATION=true`
-y usan tablas temporales en una conexión dedicada. Mientras las operaciones
-estén pendientes, sus pruebas fallan en rojo.
+descartable.
 
 #### Pruebas E2E aisladas
 
@@ -232,7 +408,10 @@ El objetivo es que termine en `✔` sin que se rompan los tests.
 | `mozo` | `mozo123` | mozo | Personal de sala |
 | `cliente` | `cliente` | cliente | Para probar la **escalada de privilegios** |
 
-Las contraseñas están en **texto plano** en la base (falla intencional).
+Al completarse la inicialización de la base, la aplicación almacena hashes
+bcrypt y migra los valores previos en texto plano. Las credenciales de ejemplo
+son públicas y solo deben usarse en un entorno de prueba aislado, nunca en
+producción.
 
 ---
 
@@ -269,31 +448,24 @@ cafeteria-origen/
 
 ---
 
-## 4. API
+## 4. API final
+
+Toda la API de negocio se sirve por **`POST /graphql`** (esquema completo en
+[`src/graphql/schema.graphql`](src/graphql/schema.graphql)). Las rutas REST
+funcionales del TP4 fueron retiradas; únicamente permanecen las dos excepciones
+previstas en el enunciado:
 
 | Método | Ruta | Descripción |
 |---|---|---|
-| GET | `/api/productos?tipo=&variedad=&q=` | Catálogo con filtros |
-| GET | `/api/productos/variedades` | Orígenes disponibles |
-| GET | `/api/productos/:id` | Un producto |
-| POST | `/api/pedidos` | Crear pedido (devuelve el total) |
-| GET | `/api/pedidos?mesa=` | Pedidos de todas las mesas |
-| GET | `/api/pedidos/:id` | Pedido con sus items |
-| PATCH | `/api/pedidos/:id/estado` | Cambiar estado |
-| GET | `/api/reportes/facturacion` | Total facturado |
-| GET | `/api/reportes/cantidad-vendida` | Unidades por tipo |
-| GET | `/api/reportes/mas-vendido` | Producto más vendido |
-| GET | `/api/reportes/ticket-promedio` | Ticket promedio |
-| GET | `/api/reportes/ventas-por-variedad?variedad=` | Ventas por origen |
-| GET | `/api/comentarios` · POST `/api/comentarios` | Reseñas |
-| POST | `/api/auth/login` · `/api/auth/logout` · GET `/api/auth/yo` | Sesión |
-| — | `/api/admin/*` | Panel (usuarios, productos, conexión, subida de archivos) |
-| GET | `/api/_diagnostico` | Diagnóstico del servidor |
+| `POST` | `/graphql` | Único endpoint GraphQL (catálogo, pedidos, cola, reseñas, sesión, administración y bootstrap `tokenCsrf`) |
+| `GET` | `/api/salud` | Healthcheck de Docker |
+| `POST` | `/api/admin/imagenes` | Subida de imágenes del panel (sesión, rol `ADMIN`, CSRF, validación de extensión/magic numbers y 700 KB máx.) |
 
-Para las solicitudes POST, PUT, PATCH y DELETE de la API, obtené un token con
-`GET /api/csrf-token` y envialo en `X-CSRF-Token` o `_csrf`, conservando las
-cookies. Después de iniciar o cerrar sesión, obtené un token nuevo. El sitio web
-lo hace automáticamente.
+Para mutaciones GraphQL y subida de imágenes, obtener el token CSRF con
+`query TokenCsrf { tokenCsrf }` en `POST /graphql` y enviarlo en la cabecera
+`X-CSRF-Token`, conservando las cookies. Después de iniciar o cerrar sesión,
+obtener un token nuevo. El módulo cliente único `src/public/js/graphql.js` lo
+gestiona automáticamente.
 
 ### Reglas de negocio
 
