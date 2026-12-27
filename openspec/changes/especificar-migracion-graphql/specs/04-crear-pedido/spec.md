@@ -4,6 +4,10 @@
 
 Crear pedidos con datos validados, identidad derivada de la sesión y totales calculados por el dominio existente.
 
+La propuesta `compatibilidad-precios-pedidos` agrega limites para precios,
+subtotales y totales antes de escribir, y una ampliacion de almacenamiento.
+Requiere revision y aprobacion por separado antes de cambiar el comportamiento.
+
 ## SDL y diseño
 
 ```graphql
