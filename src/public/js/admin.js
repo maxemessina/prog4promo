@@ -4,7 +4,6 @@
 (function () {
   'use strict';
 
-  var API = '/api';
   var usuario = null;
   var productosCache = {};
   var versionResumen = 0;
@@ -77,48 +76,6 @@
       tarjeta.appendChild(elemento('div', kpi.label, 'kpi-label'));
       tarjeta.appendChild(elemento('div', kpi.value, 'kpi-value'));
       contenedor.appendChild(tarjeta);
-    });
-  }
-
-  function api(url, opciones) {
-    var metodo = opciones && opciones.method;
-    var requiereCsrf = ['POST', 'PUT', 'PATCH', 'DELETE'].indexOf(metodo) !== -1;
-    function enviar(token) {
-      if (token) {
-        var cabeceras = new Headers(opciones.headers || {});
-        cabeceras.set('X-CSRF-Token', token);
-        opciones = Object.assign({}, opciones, { headers: cabeceras });
-      }
-      return fetch(API + url, opciones).then(function (res) {
-        return res.json().then(function (data) {
-          return { ok: res.ok, status: res.status, data: data };
-        });
-      });
-    }
-    return requiereCsrf ? window.conTokenCsrf(enviar) : enviar();
-  }
-
-  function postJSON(url, cuerpo) {
-    return api(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(cuerpo || {}),
-    });
-  }
-
-  function putJSON(url, cuerpo) {
-    return api(url, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(cuerpo || {}),
-    });
-  }
-
-  function patchJSON(url, cuerpo) {
-    return api(url, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(cuerpo || {}),
     });
   }
 
@@ -923,7 +880,7 @@
 
     lector.onload = function () {
       var base64 = String(lector.result).split(',')[1] || '';
-      postJSON('/admin/imagenes', {
+      window.subirImagenAdmin({
         nombre: archivo.name,
         contenidoBase64: base64,
       }).then(function (resp) {

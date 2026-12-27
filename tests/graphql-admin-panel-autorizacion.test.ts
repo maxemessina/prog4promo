@@ -64,7 +64,7 @@ describe('TFGCO-17 CA-1: autorizacion de productos y reportes', () => {
     ] as const)('rechaza a %s sin consultar la base', async (_nombreRol, rol, codigo) => {
       const agente = request.agent(app);
       const actual = rol === null ? null : sesion(rol);
-      const token = actual?.token ?? (await agente.get('/api/csrf-token')).body.token;
+      const token = actual?.token ?? (await agente.post('/graphql').send({ query: 'query TokenCsrf { tokenCsrf }' })).body.data.tokenCsrf;
       expect(token).toEqual(expect.any(String));
       const solicitud = agente.post('/graphql');
       if (actual) solicitud.set('Cookie', `sid=${actual.id}`);

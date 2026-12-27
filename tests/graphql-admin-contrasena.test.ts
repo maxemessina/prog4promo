@@ -78,9 +78,9 @@ describe('TFGCO-17 CA-9: cambio de contrasena propia', () => {
       rows: [{ ...usuario, password: hashGuardado }],
     });
     const agente = request.agent(app);
-    const csrf = await agente.get('/api/csrf-token');
+    const csrf = await agente.post('/graphql').send({ query: 'query TokenCsrf { tokenCsrf }' });
     const login = await agente.post('/graphql')
-      .set('X-CSRF-Token', csrf.body.token)
+      .set('X-CSRF-Token', csrf.body.data.tokenCsrf)
       .send({
         query: 'mutation Login($usuario: String!, $clave: String!) { login(usuario: $usuario, contrasena: $clave) { id rol } }',
         variables: { usuario: usuario.username, clave: mutation.variables.nueva },

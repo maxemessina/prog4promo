@@ -78,6 +78,23 @@
     return enviarGraphql(operacion, variables);
   }
 
+  function subirImagenAdmin(cuerpo) {
+    return conTokenCsrf(async function (token) {
+      var respuesta = await fetch('/api/admin/imagenes', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRF-Token': token,
+        },
+        credentials: 'same-origin',
+        body: JSON.stringify(cuerpo || {}),
+      });
+      var data = await respuesta.json();
+      return { ok: respuesta.ok, status: respuesta.status, data: data };
+    });
+  }
+
   window.consultar = consultar;
   window.conTokenCsrf = conTokenCsrf;
+  window.subirImagenAdmin = subirImagenAdmin;
 })();

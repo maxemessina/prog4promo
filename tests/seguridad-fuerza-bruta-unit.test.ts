@@ -13,22 +13,27 @@ describe("Seguridad · Fuerza bruta (Unitario)", () => {
 
     const agente = request.agent(app);
     
-    // Obtenemos un token CSRF válido
-    const csrfRes = await agente.get("/api/csrf-token");
-    const token = csrfRes.body.token;
+    // Obtenemos un token CSRF válido por GraphQL
+    const csrfRes = await agente
+      .post("/graphql")
+      .send({ query: "query TokenCsrf { tokenCsrf }" });
+    const token = csrfRes.body.data.tokenCsrf;
 
     for (let i = 0; i < 6; i++) {
-      const res = await agente.post("/api/auth/login")
+      const res = await agente.post("/graphql")
         .set("X-CSRF-Token", token)
         .send({
-          username: "testuser",
-          password: "wrong-password",
+          query: "mutation Login($usuario: String!, $contrasena: String!) { login(usuario: $usuario, contrasena: $contrasena) { id } }",
+          variables: {
+            usuario: "testuser",
+            contrasena: "wrong-password",
+          },
         });
       
       if (i < 5) {
-        expect(res.status).toBe(401);
+        expect(res.body.errors[0].extensions.code).toBe("UNAUTHENTICATED");
       } else {
-        expect(res.status).toBe(429);
+        expect(res.body.errors[0].extensions.code).toBe("TOO_MANY_REQUESTS");
       }
     }
   });

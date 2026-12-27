@@ -26,11 +26,13 @@ let pedidoId: number;
 let productoId: number;
 
 async function obtenerTokenCsrf(): Promise<string> {
-    const respuesta = await agente.get('/api/csrf-token');
+    const respuesta = await agente
+        .post('/graphql')
+        .send({ query: 'query TokenCsrf { tokenCsrf }' });
 
     expect(respuesta.status).toBe(200);
 
-    return respuesta.body.csrfToken ?? respuesta.body.token;
+    return respuesta.body.data.tokenCsrf;
 }
 
 describe('API GraphQL de cola de barra', () => {
@@ -171,12 +173,13 @@ describe('API GraphQL de cola de barra', () => {
 
 
     it('permite que un usuario barista consulte la cola con sus pedidos e items', async () => {
-        const respuestaInicial = await agenteBarista.get('/api/csrf-token');
+        const respuestaInicial = await agenteBarista
+            .post('/graphql')
+            .send({ query: 'query TokenCsrf { tokenCsrf }' });
 
         expect(respuestaInicial.status).toBe(200);
 
-        const tokenInicial =
-            respuestaInicial.body.csrfToken ?? respuestaInicial.body.token;
+        const tokenInicial = respuestaInicial.body.data.tokenCsrf;
 
         const login = await agenteBarista
             .post('/graphql')
@@ -195,13 +198,15 @@ describe('API GraphQL de cola de barra', () => {
         expect(login.body.errors).toBeUndefined();
         expect(login.body.data.login.rol).toBe('BARISTA');
 
-        const respuestaSesion = await agenteBarista.get('/api/csrf-token');
+        const respuestaSesion = await agenteBarista
+            .post('/graphql')
+            .send({ query: 'query TokenCsrf { tokenCsrf }' });
 
         const response = await agenteBarista
             .post('/graphql')
             .set(
                 'X-CSRF-Token',
-                respuestaSesion.body.csrfToken ?? respuestaSesion.body.token,
+                respuestaSesion.body.data.tokenCsrf,
             )
             .send({
                 query: `
@@ -237,12 +242,13 @@ describe('API GraphQL de cola de barra', () => {
     });
 
     it('permite que un usuario admin consulte la cola de barra', async () => {
-        const respuestaInicial = await agenteAdmin.get('/api/csrf-token');
+        const respuestaInicial = await agenteAdmin
+            .post('/graphql')
+            .send({ query: 'query TokenCsrf { tokenCsrf }' });
 
         expect(respuestaInicial.status).toBe(200);
 
-        const tokenInicial =
-            respuestaInicial.body.csrfToken ?? respuestaInicial.body.token;
+        const tokenInicial = respuestaInicial.body.data.tokenCsrf;
 
         const login = await agenteAdmin
             .post('/graphql')
@@ -261,13 +267,15 @@ describe('API GraphQL de cola de barra', () => {
         expect(login.body.errors).toBeUndefined();
         expect(login.body.data.login.rol).toBe('ADMIN');
 
-        const respuestaSesion = await agenteAdmin.get('/api/csrf-token');
+        const respuestaSesion = await agenteAdmin
+            .post('/graphql')
+            .send({ query: 'query TokenCsrf { tokenCsrf }' });
 
         const response = await agenteAdmin
             .post('/graphql')
             .set(
                 'X-CSRF-Token',
-                respuestaSesion.body.csrfToken ?? respuestaSesion.body.token,
+                respuestaSesion.body.data.tokenCsrf,
             )
             .send({
                 query: `

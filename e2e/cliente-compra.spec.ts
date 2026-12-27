@@ -11,20 +11,28 @@ const graphql = async (
   query: string,
   variables?: Record<string, unknown>,
 ) => {
-  const csrfResponse = await request.get('/api/csrf-token');
+  const csrfResponse = await request.post('/graphql', {
+    data: { query: 'query TokenCsrf { tokenCsrf }' },
+  });
   expect(csrfResponse.ok()).toBeTruthy();
 
-  const { token } = await csrfResponse.json() as { token: string };
+  const csrfBody = await csrfResponse.json() as {
+    data?: { tokenCsrf?: string };
+    errors?: Array<{ message: string }>;
+  };
+  expect(csrfBody.errors).toBeUndefined();
+  const token = csrfBody.data?.tokenCsrf;
+  expect(typeof token).toBe('string');
 
   const response = await request.post('/graphql', {
-    headers: { 'X-CSRF-Token': token },
+    headers: { 'X-CSRF-Token': token as string },
     data: { query, variables },
   });
 
   expect(response.ok()).toBeTruthy();
 
   return response.json() as Promise<{
-    data?: Record<string, any>;
+    data?: Record<string, unknown>;
     errors?: Array<{ message: string; extensions?: { code?: string } }>;
   }>;
 };

@@ -264,13 +264,13 @@ describe('API GraphQL de pedidos', () => {
 
   it('rechaza crear un pedido sin sesión autenticada', async () => {
     const agente = request.agent(app);
-    const csrf = await agente.get('/api/csrf-token');
+    const csrf = await agente.post('/graphql').send({ query: 'query TokenCsrf { tokenCsrf }' });
 
     expect(csrf.status).toBe(200);
 
     const response = await agente
       .post('/graphql')
-      .set('X-CSRF-Token', csrf.body.token)
+      .set('X-CSRF-Token', csrf.body.data.tokenCsrf)
       .send({
         query: crearPedidoMutation,
         variables: {
@@ -660,13 +660,13 @@ describe('API GraphQL de pedidos', () => {
   it('rechaza cambiar estado sin sesión', async () => {
     const id = await crearPedidoDirecto(4);
     const agente = request.agent(app);
-    const csrf = await agente.get('/api/csrf-token');
+    const csrf = await agente.post('/graphql').send({ query: 'query TokenCsrf { tokenCsrf }' });
 
     expect(csrf.status).toBe(200);
 
     const response = await agente
       .post('/graphql')
-      .set('X-CSRF-Token', csrf.body.token)
+      .set('X-CSRF-Token', csrf.body.data.tokenCsrf)
       .send({
         query: 'mutation Cambiar($id: ID!) { cambiarEstadoPedido(id: $id, estado: EN_PREPARACION) { id estado } }',
         variables: { id: String(id) },

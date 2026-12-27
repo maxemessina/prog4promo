@@ -37,9 +37,9 @@ describe('TFGCO-17 CA-1: autorizacion de contrasena y diagnostico', () => {
       let idSesion: string | undefined;
 
       if (rol === null) {
-        const csrf = await agente.get('/api/csrf-token');
+        const csrf = await agente.post('/graphql').send({ query: 'query TokenCsrf { tokenCsrf }' });
         expect(csrf.status).toBe(200);
-        token = csrf.body.token;
+        token = csrf.body.data.tokenCsrf;
         expect(token).toEqual(expect.any(String));
       } else {
         idSesion = randomBytes(32).toString('hex');

@@ -49,11 +49,9 @@ describe('Menú React: sesión y pedido con el servidor GraphQL', () => {
       url: string,
       opciones?: { headers?: Record<string, string>; body?: string },
     ) => {
-      const respuesta = url === '/api/csrf-token'
-        ? await agente.get(url)
-        : await agente.post(url)
-          .set(opciones?.headers ?? {})
-          .send(JSON.parse(opciones?.body ?? '{}'));
+      const respuesta = await agente.post(url)
+        .set(opciones?.headers ?? {})
+        .send(JSON.parse(opciones?.body ?? '{}'));
       return {
         ok: respuesta.status >= 200 && respuesta.status < 300,
         json: async () => respuesta.body,
