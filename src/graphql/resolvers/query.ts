@@ -27,8 +27,17 @@ import type {
   Rol as RolGraphql,
 } from '../generated/resolvers-types';
 import { TipoProducto } from '../generated/resolvers-types';
-import { listar as listarProductos, obtener as obtenerProducto } from '../../services/catalogo.service';
+import {
+  listar as listarProductos,
+  listarAdminPaginado,
+  obtener as obtenerProducto,
+} from '../../services/catalogo.service';
 import { mapearEstadoFiltro, mapearPedidos, mapearTipoProducto } from '../mapeadores/pedidos';
+import {
+  mapearProductoAdministrable,
+  parsearIdProductoAdmin,
+  requerirAdminProductos,
+} from '../validacion/productos-admin';
 
 const fechaReporteSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((fecha) => {
   const [anio, mes, dia] = fecha.split('-').map(Number);
@@ -356,6 +365,21 @@ const usuarios = await listarUsuarios(limite);
       });
     }
     return obtenerDiagnostico();
+  },
+
+  productosAdmin: async (_parent, { despuesId, limit }, contexto) => {
+    requerirAdminProductos(contexto);
+
+    const cursor = despuesId != null ? parsearIdProductoAdmin(despuesId) : 0;
+    const limite = limit ?? 20;
+    if (!Number.isInteger(limite) || limite < 1 || limite > 100) {
+      throw new GraphQLError('El límite no es válido.', {
+        extensions: { code: 'BAD_USER_INPUT' },
+      });
+    }
+
+    const productos = await listarAdminPaginado(cursor, limite);
+    return productos.map(mapearProductoAdministrable);
   },
 
   resumenVentasAdmin: async (_parent, _args, contexto) => {

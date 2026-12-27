@@ -35,7 +35,29 @@ type ResumenVentasAdmin {
   masVendido: ProductoMasVendidoAdmin
   cantidadPorTipo: [CantidadPorTipoAdmin!]!
 }
+type ProductoAdministrable {
+  id: ID!
+  nombre: String!
+  tipo: TipoProducto!
+  variedad: String
+  tamanio: String
+  gramosCafe: Int
+  precioBase: String!
+  precioPorGramo: String!
+  descripcion: String!
+  precio: Int!
+}
 type VentaVariedadAdmin { productoId: ID!, variedad: String!, nombre: String!, unidades: String!, total: String! }
+input DatosProductoAdminInput {
+  nombre: String!
+  tipo: TipoProducto!
+  variedad: String
+  tamanio: String
+  gramosCafe: Int
+  precioBase: String!
+  precioPorGramo: String!
+  descripcion: String!
+}
 input FiltroProductos { tipo: TipoProducto, origen: String, texto: String, precioMax: Int }
 input ItemPedidoInput { productoId: ID!, cantidad: Int! }
 input NuevoPedidoInput { mesaId: Int, items: [ItemPedidoInput!]! }
@@ -51,6 +73,7 @@ type Query {
   yo: Usuario
   tokenCsrf: String!
   diagnosticoAdmin: DiagnosticoAdmin!
+  productosAdmin(despuesId: ID, limit: Int = 20): [ProductoAdministrable!]!
   resumenVentasAdmin: ResumenVentasAdmin!
   ventasVariedadAdmin(variedad: String!, despuesProductoId: ID, limit: Int = 20): [VentaVariedadAdmin!]!
 }
@@ -62,5 +85,8 @@ type Mutation {
   crearResena(texto: String!, puntaje: Int!): Resena!
   cambiarRol(usuarioId: ID!, rol: Rol!): Usuario!
   probarConexion(host: String!): Boolean!
+  crearProductoAdmin(input: DatosProductoAdminInput!): ProductoAdministrable!
+  actualizarProductoAdmin(id: ID!, input: DatosProductoAdminInput!): ProductoAdministrable!
+  desactivarProductoAdmin(id: ID!): Boolean!
   cambiarMiContrasena(nueva: String!): Boolean!
 }

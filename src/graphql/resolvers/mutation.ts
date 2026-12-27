@@ -2,6 +2,11 @@ import { GraphQLError } from 'graphql';
 import { z } from 'zod';
 
 import { crearSesion, destruirSesion } from '../../middleware/sesion';
+import {
+  actualizar as actualizarProducto,
+  crear as crearProducto,
+  eliminar as eliminarProducto,
+} from '../../services/catalogo.service';
 import { crear as crearComentario } from '../../services/comentarios.service';
 import {
   loginPermitido,
@@ -37,6 +42,13 @@ import {
   hostPermitido,
   probarConexion as ejecutarPruebaConexion,
 } from '../../services/conexion.service';
+import {
+  esErrorUnicidadPg,
+  mapearProductoAdministrable,
+  parsearIdProductoAdmin,
+  requerirAdminProductos,
+  validarDatosProductoAdmin,
+} from '../validacion/productos-admin';
 
 const idUsuarioSchema = z.coerce.number().int().positive().max(2147483647);
 const hostConexionSchema = z.string().refine(hostPermitido);
@@ -319,6 +331,59 @@ export const mutationResolvers = {
     return false;
   }
 },
+
+  crearProductoAdmin: async (_parent, { input }, contexto) => {
+    requerirAdminProductos(contexto);
+    const datos = validarDatosProductoAdmin(input);
+
+    try {
+      const creado = await crearProducto(datos);
+      return mapearProductoAdministrable(creado);
+    } catch (error) {
+      if (esErrorUnicidadPg(error)) {
+        throw new GraphQLError('Ya existe un producto con ese nombre.', {
+          extensions: { code: 'BAD_USER_INPUT' },
+        });
+      }
+      throw error;
+    }
+  },
+
+  actualizarProductoAdmin: async (_parent, { id, input }, contexto) => {
+    requerirAdminProductos(contexto);
+    const productoId = parsearIdProductoAdmin(id);
+    const datos = validarDatosProductoAdmin(input);
+
+    try {
+      const actualizado = await actualizarProducto(productoId, datos);
+      if (!actualizado) {
+        throw new GraphQLError('El producto no existe.', {
+          extensions: { code: 'NOT_FOUND' },
+        });
+      }
+      return mapearProductoAdministrable(actualizado);
+    } catch (error) {
+      if (esErrorUnicidadPg(error)) {
+        throw new GraphQLError('Ya existe un producto con ese nombre.', {
+          extensions: { code: 'BAD_USER_INPUT' },
+        });
+      }
+      throw error;
+    }
+  },
+
+  desactivarProductoAdmin: async (_parent, { id }, contexto) => {
+    requerirAdminProductos(contexto);
+    const productoId = parsearIdProductoAdmin(id);
+
+    const desactivado = await eliminarProducto(productoId);
+    if (!desactivado) {
+      throw new GraphQLError('El producto no existe.', {
+        extensions: { code: 'NOT_FOUND' },
+      });
+    }
+    return true;
+  },
 
   cambiarMiContrasena: async (_parent, { nueva }, contexto) => {
     const usuario = contexto.sesion?.usuario;

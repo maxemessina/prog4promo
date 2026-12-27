@@ -1,9 +1,21 @@
 import * as db from "../db";
 import type { PoolClient } from "pg";
-import { calcularPrecio } from "../catalogo";
+import { calcularPrecio, parsearImporteCentavos } from "../catalogo";
 import type { DatosProducto, Numerico, Pedido, PedidoConItems, PedidoItem, Producto } from "../tipos";
 
 export function calcularSubtotal(cantidad: number, precioUnitario: Numerico | null): number {
+  const centavos = parsearImporteCentavos(precioUnitario);
+  if (Number.isInteger(cantidad) && centavos !== null) {
+    const totalCentavos = BigInt(cantidad) * centavos;
+    if (totalCentavos % 100n === 0n) {
+      return Number(totalCentavos / 100n);
+    }
+    const negativo = totalCentavos < 0n;
+    const abs = negativo ? -totalCentavos : totalCentavos;
+    const entera = abs / 100n;
+    const fraccion = (abs % 100n).toString().padStart(2, "0").replace(/0+$/, "");
+    return Number(`${negativo ? "-" : ""}${entera.toString()}.${fraccion}`);
+  }
   return cantidad * Number(precioUnitario);
 }
 
