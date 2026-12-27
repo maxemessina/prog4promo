@@ -56,11 +56,9 @@ export async function graphql(
 ) {
   const esMutacion = /^\s*mutation\b/.test(query);
   const usarCsrf = opciones.conCsrf ?? esMutacion;
+  const token = usarCsrf ? await tokenCsrf(agenteHttp) : null;
   const peticion = agenteHttp.post('/graphql');
-  if (usarCsrf) {
-    const token = await tokenCsrf(agenteHttp);
-    if (token) peticion.set('X-CSRF-Token', token);
-  }
+  if (token) peticion.set('X-CSRF-Token', token);
   return peticion.send({ query, variables });
 }
 
