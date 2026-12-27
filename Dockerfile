@@ -32,6 +32,7 @@ COPY tests ./tests
 COPY e2e ./e2e
 COPY frontend ./frontend
 COPY openspec ./openspec
+COPY docker ./docker
 
 COPY docker-compose.yml Dockerfile ./
 

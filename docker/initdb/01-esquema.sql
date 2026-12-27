@@ -39,7 +39,7 @@ CREATE TABLE IF NOT EXISTS pedido_items (
     pedido_id      INTEGER NOT NULL REFERENCES pedidos(id) ON DELETE CASCADE,
     producto_id    INTEGER NOT NULL REFERENCES productos(id),
     cantidad       INTEGER NOT NULL,
-    precio_unitario NUMERIC(10, 2) NOT NULL DEFAULT 0
+    precio_unitario NUMERIC(12, 2) NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS comentarios (

@@ -26,7 +26,7 @@ Las operaciones administrativas definidas en la spec 09 son:
 - `probarConexion(host)`
 
 Las operaciones mutantes MUST conservar los controles CSRF del TP4:
-cookie, origen permitido y token obtenido desde `GET /api/csrf-token`.
+cookie, origen permitido y token obtenido según la spec 36 `bootstrap-csrf`.
 
 La subida de imágenes es la única operación REST de negocio permitida
 en el panel y utiliza `POST /api/admin/imagenes`.
@@ -36,6 +36,22 @@ de contraseña deberán coordinarse con las especificaciones y el SDL
 correspondientes antes de implementar su migración.
 
 ## ADDED Requirements
+
+### Requirement: Obtención compartida del token CSRF
+
+El cliente compartido MUST obtener el token mediante la query `tokenCsrf`
+por POST `/graphql`, tanto para mutaciones GraphQL como para la subida REST.
+Ante cambios de sesión MUST renovar el token; ante una falla de obtención
+MUST NOT enviar la operación protegida. Durante la migración
+`GET /api/csrf-token` MUST permanecer disponible para consumidores pendientes
+hasta cumplir las condiciones de retiro de la spec 37 `retiro-rest`.
+
+#### Scenario: CA-20 Token para operaciones protegidas
+
+- GIVEN una mutación GraphQL o subida de imagen del panel
+- WHEN se prepara la operación
+- THEN el cliente obtiene el token del contexto mediante `tokenCsrf` y lo envía con la cookie y el origen permitidos
+- AND si no puede obtenerlo, no envía la operación y muestra un error seguro.
 
 ### Requirement: Sesión del panel
 

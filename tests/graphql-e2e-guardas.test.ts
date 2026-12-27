@@ -48,9 +48,9 @@ describe('CA-1: protección de las operaciones E2E', () => {
       vi.resetModules();
       const app = (await import('../src/app')).default;
       const agente = request.agent(app);
-      const csrf = await agente.get('/api/csrf-token');
+      const csrf = await agente.post('/graphql').send({ query: 'query TokenCsrf { tokenCsrf }' });
       const respuesta = await agente.post('/graphql')
-        .set('X-CSRF-Token', csrf.body.token)
+        .set('X-CSRF-Token', csrf.body.data.tokenCsrf)
         .send({ query: `mutation { ${campo} }` });
       expect(respuesta.status).toBe(400);
       expect(respuesta.body.data).toBeUndefined();
@@ -64,9 +64,9 @@ describe('CA-1: protección de las operaciones E2E', () => {
     vi.resetModules();
     const app = (await import('../src/app')).default;
     const agente = request.agent(app);
-    const csrf = await agente.get('/api/csrf-token');
+    const csrf = await agente.post('/graphql').send({ query: 'query TokenCsrf { tokenCsrf }' });
     const respuesta = await agente.post('/graphql')
-      .set('X-CSRF-Token', csrf.body.token)
+      .set('X-CSRF-Token', csrf.body.data.tokenCsrf)
       .send({ query: 'mutation { resetearE2E }' });
     expect(respuesta.body.errors?.[0]?.extensions?.code).toBe('FORBIDDEN');
     expect(pool.connect).not.toHaveBeenCalled();

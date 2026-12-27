@@ -39,11 +39,13 @@ describe('Autenticación GraphQL', () => {
   });
 
   async function obtenerTokenCsrf(): Promise<string> {
-    const respuesta = await agente.get('/api/csrf-token');
+    const respuesta = await agente
+      .post('/graphql')
+      .send({ query: 'query TokenCsrf { tokenCsrf }' });
 
     expect(respuesta.status).toBe(200);
 
-    const token = respuesta.body.csrfToken ?? respuesta.body.token;
+    const token = respuesta.body.data?.tokenCsrf;
 
     expect(token).toEqual(expect.any(String));
 
@@ -154,14 +156,24 @@ describe('Autenticación GraphQL', () => {
   const token = await obtenerTokenCsrf();
 
   const login = await agente
-    .post('/api/auth/login')
+    .post('/graphql')
+    .set('X-CSRF-Token', token)
     .send({
-      username: 'usuario_prueba',
-      password: 'correcta',
-      _csrf: token,
+      query: `mutation Login($usuario: String!, $contrasena: String!) {
+        login(usuario: $usuario, contrasena: $contrasena) {
+          id
+          usuario
+          rol
+        }
+      }`,
+      variables: {
+        usuario: 'usuario_prueba',
+        contrasena: 'correcta',
+      },
     });
 
   expect(login.status).toBe(200);
+  expect(login.body.errors).toBeUndefined();
   expect(login.headers['set-cookie']).toBeDefined();
 
   const respuesta = await agente

@@ -40,9 +40,11 @@ const resenaValida = {
 async function obtenerTokenCsrf(
   agente: ReturnType<typeof request.agent>
 ): Promise<string> {
-  const respuesta = await agente.get('/api/csrf-token');
+  const respuesta = await agente
+    .post('/graphql')
+    .send({ query: 'query TokenCsrf { tokenCsrf }' });
 
-  return respuesta.body.csrfToken ?? respuesta.body.token;
+  return respuesta.body.data.tokenCsrf;
 }
 
 async function iniciarSesion(

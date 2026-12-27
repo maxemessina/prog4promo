@@ -1,104 +1,57 @@
 import { GraphQLError } from 'graphql';
 import { z } from 'zod';
 
-import { calcularPrecio, NOTAS_ORIGEN } from '../../catalogo';
-import { pool } from '../../db';
 import { crearSesion, destruirSesion } from '../../middleware/sesion';
+import {
+  actualizar as actualizarProducto,
+  crear as crearProducto,
+  eliminar as eliminarProducto,
+} from '../../services/catalogo.service';
 import { crear as crearComentario } from '../../services/comentarios.service';
 import {
   loginPermitido,
   registrarFalloLogin,
 } from '../../services/login-rate-limit.service';
 import { crearPedidoGraphql } from '../../services/pedidos-graphql.service';
-import type { Numerico, Variedad as VariedadInterna } from '../../tipos';
+import {
+  cambiarEstadoConRelaciones,
+  EstadoPedidoInconsistenteError,
+  PedidoNoEncontradoError,
+  TransicionPedidoInvalidaError,
+} from '../../services/pedidos.service';
 import type { ContextoGraphql } from '../contexto';
 import type {
   MutationResolvers,
   Pedido,
   Producto,
   Rol as RolGraphql,
-  Variedad,
 } from '../generated/resolvers-types';
-import { EstadoPedido, TipoProducto } from '../generated/resolvers-types';
+import { EstadoPedido } from '../generated/resolvers-types';
+import {
+  mapearEstadoAPersistencia,
+  mapearPedidos,
+  mapearTipoProducto,
+  mapearVariedad,
+} from '../mapeadores/pedidos';
 import {
   autenticar,
+  cambiarPassword,
   cambiarRol as actualizarRol,
 } from '../../services/usuarios.service';
 import {
   hostPermitido,
   probarConexion as ejecutarPruebaConexion,
 } from '../../services/conexion.service';
+import {
+  esErrorUnicidadPg,
+  mapearProductoAdministrable,
+  parsearIdProductoAdmin,
+  requerirAdminProductos,
+  validarDatosProductoAdmin,
+} from '../validacion/productos-admin';
 
 const idUsuarioSchema = z.coerce.number().int().positive().max(2147483647);
 const hostConexionSchema = z.string().refine(hostPermitido);
-
-interface PedidoEstadoRow {
-  id: number;
-  mesa_id: number | null;
-  mesa_numero: number | null;
-  estado: string;
-  total: Numerico;
-  creado_en: Date;
-  item_id: number | null;
-  producto_id: number | null;
-  cantidad: number | null;
-  precio_unitario: Numerico | null;
-  producto_nombre: string | null;
-  producto_tipo: string | null;
-  producto_variedad: string | null;
-  producto_tamano: string | null;
-  producto_gramos: number | null;
-  producto_precio_base: Numerico | null;
-  producto_precio_por_gramo: Numerico | null;
-}
-
-function estadoPersistido(estado: EstadoPedido): string {
-  switch (estado) {
-    case EstadoPedido.Pendiente:
-      return 'abierto';
-    case EstadoPedido.EnPreparacion:
-      return 'preparando';
-    case EstadoPedido.Listo:
-      return 'listo';
-    case EstadoPedido.Entregado:
-      return 'entregado';
-    case EstadoPedido.Cancelado:
-      return 'cancelado';
-  }
-}
-
-function estadoGraphql(estado: string): EstadoPedido {
-  switch (estado) {
-    case 'abierto':
-      return EstadoPedido.Pendiente;
-    case 'preparando':
-      return EstadoPedido.EnPreparacion;
-    case 'listo':
-      return EstadoPedido.Listo;
-    case 'entregado':
-      return EstadoPedido.Entregado;
-    case 'cancelado':
-      return EstadoPedido.Cancelado;
-    default:
-      throw new GraphQLError('Datos internos inconsistentes.', {
-        extensions: { code: 'INTERNAL_SERVER_ERROR' },
-      });
-  }
-}
-
-function transicionPermitida(actual: EstadoPedido, siguiente: EstadoPedido): boolean {
-  switch (actual) {
-    case EstadoPedido.Pendiente:
-      return siguiente === EstadoPedido.EnPreparacion ||
-        siguiente === EstadoPedido.Cancelado;
-    case EstadoPedido.EnPreparacion:
-      return siguiente === EstadoPedido.Listo;
-    case EstadoPedido.Listo:
-      return siguiente === EstadoPedido.Entregado;
-    default:
-      return false;
-  }
-}
 
 const textoResenaSchema = z.string().max(500).refine((texto) => texto.trim().length > 0);
 const puntajeResenaSchema = z.number().int().min(1).max(5);
@@ -170,43 +123,14 @@ export const mutationResolvers = {
 
       const items = resultado.items.map((item): Pedido['items'][number] => ({
         cantidad: item.cantidad,
-        subtotal: item.precio_unitario * item.cantidad,
+        subtotal: item.subtotal,
         producto: {
           id: String(item.producto.id),
-          tipo: (() => {
-            switch (item.producto.tipo) {
-              case 'espresso':
-                return TipoProducto.Expreso;
-              case 'filtrado':
-                return TipoProducto.Filtrado;
-              case 'pasteleria':
-                return TipoProducto.Pasteleria;
-              default:
-                throw new GraphQLError('Datos internos inconsistentes.', {
-                  extensions: { code: 'INTERNAL_SERVER_ERROR' },
-                });
-            }
-          })(),
+          tipo: mapearTipoProducto(item.producto.tipo),
           nombre: item.producto.nombre,
           tamanio: item.producto.tamano,
           gramosCafe: item.producto.gramos,
-          variedad: item.producto.variedad === null
-            ? null
-            : (() => {
-                switch (item.producto.variedad) {
-                  case 'Brasil':
-                  case 'Colombia':
-                  case 'Etiopía':
-                    return {
-                      nombre: item.producto.variedad,
-                      descripcion: NOTAS_ORIGEN[item.producto.variedad],
-                    } satisfies Variedad;
-                  default:
-                    throw new GraphQLError('Datos internos inconsistentes.', {
-                      extensions: { code: 'INTERNAL_SERVER_ERROR' },
-                    });
-                }
-              })(),
+          variedad: mapearVariedad(item.producto.variedad),
           precio: item.producto.precio,
         } satisfies Producto,
       }));
@@ -268,172 +192,23 @@ export const mutationResolvers = {
       });
     }
 
-    const conexion = await pool.connect();
-    let transactionStarted = false;
-
     try {
-      await conexion.query('BEGIN');
-      transactionStarted = true;
-
-      const pedidoResult = await conexion.query<
-        Pick<PedidoEstadoRow, 'id' | 'mesa_id' | 'estado' | 'total' | 'creado_en'>
-      >(
-        `SELECT id, mesa_id, estado, total, creado_en
-         FROM pedidos
-         WHERE id = $1
-         FOR UPDATE`,
-        [pedidoId],
+      return await cambiarEstadoConRelaciones(
+        pedidoId,
+        mapearEstadoAPersistencia(estado),
+        (rows) => mapearPedidos(rows)[0],
       );
-
-      const pedidoActual = pedidoResult.rows[0];
-      if (!pedidoActual) {
-        throw new GraphQLError('Pedido no encontrado.', {
-          extensions: { code: 'NOT_FOUND' },
-        });
-      }
-
-      const estadoActual = estadoGraphql(pedidoActual.estado);
-      if (!transicionPermitida(estadoActual, estado)) {
-        throw new GraphQLError('La transición de estado no está permitida.', {
-          extensions: { code: 'BAD_USER_INPUT' },
-        });
-      }
-
-      await conexion.query(
-        `UPDATE pedidos
-         SET estado = $1
-         WHERE id = $2`,
-        [estadoPersistido(estado), pedidoId],
-      );
-
-      const resultado = await conexion.query<PedidoEstadoRow>(
-        `SELECT
-           p.id,
-           p.mesa_id,
-           m.numero AS mesa_numero,
-           p.estado,
-           p.total,
-           p.creado_en,
-           pi.id AS item_id,
-           pi.producto_id,
-           pi.cantidad,
-           pi.precio_unitario,
-           pr.nombre AS producto_nombre,
-           pr.tipo AS producto_tipo,
-           pr.variedad AS producto_variedad,
-           pr.tamano AS producto_tamano,
-           pr.gramos AS producto_gramos,
-           pr.precio_base AS producto_precio_base,
-           pr.precio_por_gramo AS producto_precio_por_gramo
-         FROM pedidos p
-         LEFT JOIN mesas m ON m.id = p.mesa_id
-         LEFT JOIN pedido_items pi ON pi.pedido_id = p.id
-         LEFT JOIN productos pr ON pr.id = pi.producto_id
-         WHERE p.id = $1
-         ORDER BY pi.id`,
-        [pedidoId],
-      );
-
-      const pedidoRow = resultado.rows[0];
-      if (!pedidoRow) {
-        throw new Error('No se pudo recuperar el pedido actualizado.');
-      }
-
-      const items: Pedido['items'] = [];
-      for (const row of resultado.rows) {
-        if (row.item_id === null || row.producto_id === null) continue;
-
-        let tipoProducto: TipoProducto;
-        switch (row.producto_tipo) {
-          case 'espresso':
-            tipoProducto = TipoProducto.Expreso;
-            break;
-          case 'filtrado':
-            tipoProducto = TipoProducto.Filtrado;
-            break;
-          case 'pasteleria':
-            tipoProducto = TipoProducto.Pasteleria;
-            break;
-          default:
-            throw new GraphQLError('Datos internos inconsistentes.', {
-              extensions: { code: 'INTERNAL_SERVER_ERROR' },
-            });
-        }
-
-        let variedad: Producto['variedad'];
-        if (row.producto_variedad === null) {
-          variedad = null;
-        } else {
-          switch (row.producto_variedad) {
-            case 'Brasil':
-            case 'Colombia':
-            case 'Etiopía':
-              variedad = {
-                nombre: row.producto_variedad,
-                descripcion: NOTAS_ORIGEN[row.producto_variedad as VariedadInterna],
-              };
-              break;
-            default:
-              throw new GraphQLError('Datos internos inconsistentes.', {
-                extensions: { code: 'INTERNAL_SERVER_ERROR' },
-              });
-          }
-        }
-
-        const cantidad = row.cantidad ?? 0;
-        const precioUnitario = Number(row.precio_unitario);
-
-        items.push({
-          cantidad,
-          subtotal: precioUnitario * cantidad,
-          producto: {
-            id: String(row.producto_id),
-            tipo: tipoProducto,
-            nombre: row.producto_nombre ?? '',
-            tamanio: row.producto_tamano,
-            gramosCafe: row.producto_gramos,
-            variedad,
-            precio: calcularPrecio({
-              gramos: row.producto_gramos,
-              precio_por_gramo: row.producto_precio_por_gramo ?? 0,
-              precio_base: row.producto_precio_base ?? 0,
-            }),
-          } satisfies Producto,
-        });
-      }
-
-      const pedidoActualizado = {
-        id: String(pedidoRow.id),
-        mesa: pedidoRow.mesa_id !== null && pedidoRow.mesa_numero !== null
-          ? {
-              id: String(pedidoRow.mesa_id),
-              numero: pedidoRow.mesa_numero,
-              pedidos: [],
-            }
-          : null,
-        estado,
-        items,
-        total: Number(pedidoRow.total),
-        creadoEn: pedidoRow.creado_en instanceof Date
-          ? pedidoRow.creado_en.toISOString()
-          : String(pedidoRow.creado_en),
-      } satisfies Pedido;
-
-      await conexion.query('COMMIT');
-      transactionStarted = false;
-
-      return pedidoActualizado;
     } catch (error) {
-      if (transactionStarted) {
-        try {
-          await conexion.query('ROLLBACK');
-        } catch {
-          // Se mantiene el error original.
-        }
+      if (error instanceof PedidoNoEncontradoError) {
+        throw new GraphQLError(error.message, { extensions: { code: 'NOT_FOUND' } });
+      }
+      if (error instanceof TransicionPedidoInvalidaError) {
+        throw new GraphQLError(error.message, { extensions: { code: 'BAD_USER_INPUT' } });
+      }
+      if (error instanceof EstadoPedidoInconsistenteError) {
+        throw new GraphQLError(error.message, { extensions: { code: 'INTERNAL_SERVER_ERROR' } });
       }
       throw error;
-    } finally {
-      conexion.release();
     }
   },
 
@@ -556,4 +331,84 @@ export const mutationResolvers = {
     return false;
   }
 },
+
+  crearProductoAdmin: async (_parent, { input }, contexto) => {
+    requerirAdminProductos(contexto);
+    const datos = validarDatosProductoAdmin(input);
+
+    try {
+      const creado = await crearProducto(datos);
+      return mapearProductoAdministrable(creado);
+    } catch (error) {
+      if (esErrorUnicidadPg(error)) {
+        throw new GraphQLError('Ya existe un producto con ese nombre.', {
+          extensions: { code: 'BAD_USER_INPUT' },
+        });
+      }
+      throw error;
+    }
+  },
+
+  actualizarProductoAdmin: async (_parent, { id, input }, contexto) => {
+    requerirAdminProductos(contexto);
+    const productoId = parsearIdProductoAdmin(id);
+    const datos = validarDatosProductoAdmin(input);
+
+    try {
+      const actualizado = await actualizarProducto(productoId, datos);
+      if (!actualizado) {
+        throw new GraphQLError('El producto no existe.', {
+          extensions: { code: 'NOT_FOUND' },
+        });
+      }
+      return mapearProductoAdministrable(actualizado);
+    } catch (error) {
+      if (esErrorUnicidadPg(error)) {
+        throw new GraphQLError('Ya existe un producto con ese nombre.', {
+          extensions: { code: 'BAD_USER_INPUT' },
+        });
+      }
+      throw error;
+    }
+  },
+
+  desactivarProductoAdmin: async (_parent, { id }, contexto) => {
+    requerirAdminProductos(contexto);
+    const productoId = parsearIdProductoAdmin(id);
+
+    const desactivado = await eliminarProducto(productoId);
+    if (!desactivado) {
+      throw new GraphQLError('El producto no existe.', {
+        extensions: { code: 'NOT_FOUND' },
+      });
+    }
+    return true;
+  },
+
+  cambiarMiContrasena: async (_parent, { nueva }, contexto) => {
+    const usuario = contexto.sesion?.usuario;
+    if (!usuario) {
+      throw new GraphQLError('Debés iniciar sesión para cambiar la contraseña', {
+        extensions: { code: 'UNAUTHENTICATED' },
+      });
+    }
+    if (usuario.rol !== 'admin') {
+      throw new GraphQLError('No tenés permisos para cambiar la contraseña', {
+        extensions: { code: 'FORBIDDEN' },
+      });
+    }
+    if (!nueva.trim()) {
+      throw new GraphQLError('La contraseña nueva no puede estar vacía', {
+        extensions: { code: 'BAD_USER_INPUT' },
+      });
+    }
+
+    const actualizado = await cambiarPassword(usuario.id, nueva);
+    if (!actualizado) {
+      throw new GraphQLError('El usuario no existe', {
+        extensions: { code: 'NOT_FOUND' },
+      });
+    }
+    return true;
+  },
 } satisfies MutationResolvers<ContextoGraphql>;

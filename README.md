@@ -34,10 +34,9 @@ Para trabajar fuera de Docker se necesita **Node.js 22.20.0 o superior**.
 Instalar las dependencias con `npm ci`; Docker utiliza Node.js 22 e instala
 las versiones fijadas en `package-lock.json`.
 
-El scaffold inicial de `POST /graphql` publica el SDL acordado y permite
-consultar `__typename`. Las operaciones funcionales aun no estan implementadas
-y responden con error; tampoco estan completos los controles de seguridad
-especificos de GraphQL. No usar este scaffold en produccion.
+`POST /graphql` esta en migracion: el SDL contiene las operaciones ya
+implementadas y siguen pendientes otras funcionalidades y controles. No usar
+esta version en produccion.
 Cada solicitud usa la sesion vigente del TP4 en su propio contexto; sin una
 sesion valida, el contexto contiene `sesion: null`.
 Los errores internos de GraphQL devuelven un mensaje generico y se registran
@@ -45,7 +44,18 @@ sin detalles sensibles; los controles de seguridad restantes siguen pendientes.
 La sintaxis, validacion y variables invalidas de GraphQL responden con
 `BAD_USER_INPUT` y un mensaje en castellano.
 Los resolvers de `Query` y `Mutation` estan separados en `src/graphql/resolvers/`;
-sus operaciones siguen pendientes hasta implementarse en los tickets funcionales.
+las operaciones pendientes se incorporan en sus respectivos tickets.
+
+Las consultas administrativas `resumenVentasAdmin` y `ventasVariedadAdmin`
+requieren ADMIN. La segunda pagina por `despuesProductoId` y acepta limites de
+1 a 100; sus importes y cantidades se devuelven como texto decimal exacto.
+El panel ya usa GraphQL para esos reportes, el cambio de contraseña propia y
+el diagnóstico administrativo. Consulta todas las páginas de ventas y muestra
+los importes sin convertirlos a punto flotante. La gestión de productos y el
+endpoint REST del token CSRF siguen disponibles durante la migración. El
+cliente compartido obtiene el token mediante `tokenCsrf` para mutaciones y
+subida de imágenes, y serializa estas operaciones para evitar reutilizar un
+token de un contexto de sesión anterior.
 
 Al modificar el SDL, ejecutar `npm run codegen` para regenerar los tipos de
 resolvers en `src/graphql/generated/resolvers-types.ts`; no editar ese archivo
@@ -121,6 +131,56 @@ docker compose -p origen-e2e -f docker-compose.test.yml exec app-test npm run te
 Las baterias funcional y de seguridad escriben en la base configurada. Ejecutar
 `npm test`, `npm run test:seguridad` y `npm run test:todo` solo con una base de
 prueba aislada y despues de verificar su destino.
+
+#### Integración de DataLoader y panel con PostgreSQL
+
+`tests/graphql-loaders-db.test.ts` comprueba las relaciones, el conteo SQL para
+1 y 20 pedidos, las claves repetidas o ausentes y el aislamiento entre usuarios
+contra PostgreSQL real. Es una prueba opcional que modifica datos: requiere
+una base **descartable y vacía**, local, llamada `origen_tfgco17_test`. Sin
+`TFGCO17_DB_INTEGRATION=true` se omite; nunca usar una base compartida.
+
+Con Docker y las dependencias de Node instaladas, abrir una ventana PowerShell
+nueva para esta prueba y, desde la raíz del proyecto, ejecutar:
+
+```powershell
+$nombre = "tfgco17-test-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+$initdb = (Resolve-Path .\docker\initdb).Path
+docker run -d --rm --name $nombre -e POSTGRES_USER=tfgco17_test -e POSTGRES_PASSWORD=tfgco17_local_only -e POSTGRES_DB=origen_tfgco17_test -p '127.0.0.1::5432' --mount "type=bind,source=$initdb,target=/docker-entrypoint-initdb.d,readonly" postgres:16-alpine
+```
+
+Esperar a que termine la inicialización, verificable con:
+
+```powershell
+docker logs $nombre
+```
+
+Cuando el log indique `database system is ready to accept connections` **por
+segunda vez**, ejecutar:
+
+```powershell
+$puerto = (docker port $nombre 5432/tcp).Split(':')[-1]
+$env:DB_HOST = '127.0.0.1'
+$env:DB_PORT = $puerto
+$env:DB_NAME = 'origen_tfgco17_test'
+$env:DB_USER = 'tfgco17_test'
+$env:DB_PASSWORD = 'tfgco17_local_only'
+$env:SESSION_SECRET = 'tfgco17_session_local_only'
+$env:TFGCO17_DB_INTEGRATION = 'true'
+npx vitest run --maxWorkers=1 tests\graphql-loaders-db.test.ts
+npx vitest run --pool=threads --maxWorkers=1 tests\graphql-admin-panel-integracion.test.ts
+docker stop $nombre
+Remove-Item Env:\TFGCO17_DB_INTEGRATION, Env:\DB_HOST, Env:\DB_PORT, Env:\DB_NAME, Env:\DB_USER, Env:\DB_PASSWORD, Env:\SESSION_SECRET
+```
+
+El contenedor publica el puerto solo en localhost y `--rm` elimina su volumen
+anónimo al detenerlo. Las contraseñas anteriores son exclusivas de esta prueba
+descartable. Si se interrumpe la prueba, detener el contenedor indicado antes de
+terminar.
+
+Estas pruebas del panel están deshabilitadas sin `TFGCO17_DB_INTEGRATION=true`
+y usan tablas temporales en una conexión dedicada. Mientras las operaciones
+estén pendientes, sus pruebas fallan en rojo.
 
 #### Pruebas E2E aisladas
 

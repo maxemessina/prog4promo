@@ -4,10 +4,12 @@
 (function () {
   'use strict';
 
-  var API = '/api';
   var usuario = null;
   var productosCache = {};
-  var solicitudToken = null;
+  var versionResumen = 0;
+  var versionVentas = 0;
+  var versionDiagnostico = 0;
+  var versionProductos = 0;
 
   // Estado de la cola de barra.
   var intervaloColaBarra = null;
@@ -20,6 +22,24 @@
 
   function money(valor) {
     return Number(valor || 0).toLocaleString('es-AR', { style: 'currency', currency: 'ARS' });
+  }
+
+  function dineroExacto(valor) {
+    if (typeof valor !== 'string' || !/^-?\d+(?:\.\d+)?$/.test(valor)) {
+      throw new Error('El importe recibido no es válido.');
+    }
+    var negativo = valor.charAt(0) === '-';
+    var partes = (negativo ? valor.slice(1) : valor).split('.');
+    var entero = partes[0].replace(/^0+(?=\d)/, '').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    var decimales = (partes[1] || '').replace(/0+$/, '').padEnd(2, '0');
+    return (negativo ? '-' : '') + '$\u00a0' + entero + ',' + decimales;
+  }
+
+  function cantidadExacta(valor) {
+    if (typeof valor !== 'string' || !/^\d+$/.test(valor)) {
+      throw new Error('La cantidad recibida no es válida.');
+    }
+    return valor;
   }
 
   function elemento(etiqueta, texto, clase) {
@@ -56,56 +76,6 @@
       tarjeta.appendChild(elemento('div', kpi.label, 'kpi-label'));
       tarjeta.appendChild(elemento('div', kpi.value, 'kpi-value'));
       contenedor.appendChild(tarjeta);
-    });
-  }
-
-  function api(url, opciones) {
-    var metodo = opciones && opciones.method;
-    var requiereCsrf = ['POST', 'PUT', 'PATCH', 'DELETE'].indexOf(metodo) !== -1;
-    var peticion;
-    if (requiereCsrf) {
-      if (!solicitudToken) {
-        solicitudToken = fetch(API + '/csrf-token', { cache: 'no-store' }).then(function (res) {
-          if (!res.ok) throw new Error('No se pudo obtener el token CSRF.');
-          return res.json();
-        }).finally(function () { solicitudToken = null; });
-      }
-      peticion = solicitudToken.then(function (datos) {
-        var cabeceras = new Headers(opciones.headers || {});
-        cabeceras.set('X-CSRF-Token', datos.token);
-        return fetch(API + url, Object.assign({}, opciones, { headers: cabeceras }));
-      });
-    } else {
-      peticion = fetch(API + url, opciones);
-    }
-    return peticion.then(function (res) {
-      return res.json().catch(function () { return {}; }).then(function (data) {
-        return { ok: res.ok, status: res.status, data: data };
-      });
-    });
-  }
-
-  function postJSON(url, cuerpo) {
-    return api(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(cuerpo || {}),
-    });
-  }
-
-  function putJSON(url, cuerpo) {
-    return api(url, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(cuerpo || {}),
-    });
-  }
-
-  function patchJSON(url, cuerpo) {
-    return api(url, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(cuerpo || {}),
     });
   }
 
@@ -195,34 +165,63 @@
     cargarResumen();
     cargarPedidos();
     cargarProductos();
-    cargarReportes();
     cargarUsuarios();
   }
 
   /* ---------------------------------------------------------------- resumen */
   function cargarResumen() {
-    api('/reportes/facturacion').then(function (f) {
-      api('/reportes/mas-vendido').then(function (m) {
-        api('/reportes/cantidad-vendida').then(function (c) {
-          var mas = m.data.producto;
-          var kpis = [
-            { label: 'Facturación total', value: money(f.data.facturado) },
-            { label: 'Pedidos registrados', value: f.data.pedidos },
-            {
-              label: 'Producto más vendido',
-              value: mas ? mas.nombre : '—',
-            },
-            {
-              label: 'Unidades por tipo',
-              value: Object.keys(c.data.cantidadVendida || {})
-                .map(function (k) { return k + ': ' + c.data.cantidadVendida[k]; })
-                .join(' · ') || '—',
-            },
-          ];
+    var version = ++versionResumen;
+    var usuarioActual = usuario;
+    $('#kpis').replaceChildren(elemento('p', 'Cargando indicadores…'));
+    $('#kpis-reportes').replaceChildren(elemento('p', 'Cargando indicadores…'));
 
-          renderizarKpis($('#kpis'), kpis);
-        });
-      });
+    window.consultar(
+      `query ResumenVentasAdmin {
+        resumenVentasAdmin {
+          facturado pedidos ticketPromedio
+          masVendido { nombre unidades }
+          cantidadPorTipo { tipo unidades }
+        }
+      }`,
+      {},
+    ).then(function (datos) {
+      if (version !== versionResumen || usuario !== usuarioActual) return;
+      var resumen = datos.resumenVentasAdmin;
+      if (!resumen || !Array.isArray(resumen.cantidadPorTipo)) {
+        throw new Error('El resumen recibido no es válido.');
+      }
+      var facturado = dineroExacto(resumen.facturado);
+      var pedidos = cantidadExacta(resumen.pedidos);
+      var promedio = dineroExacto(resumen.ticketPromedio);
+      var mas = resumen.masVendido;
+      if (mas !== null && (!mas || typeof mas.nombre !== 'string')) {
+        throw new Error('El producto más vendido no es válido.');
+      }
+      var unidades = resumen.cantidadPorTipo.map(function (fila) {
+        if (!fila || typeof fila.tipo !== 'string') {
+          throw new Error('El tipo de producto no es válido.');
+        }
+        return fila.tipo + ': ' + cantidadExacta(fila.unidades);
+      }).join(' · ') || '—';
+      var masReportes = mas ? mas.nombre + ' (' + cantidadExacta(mas.unidades) + ')' : '—';
+
+      renderizarKpis($('#kpis'), [
+        { label: 'Facturación total', value: facturado },
+        { label: 'Pedidos registrados', value: pedidos },
+        { label: 'Producto más vendido', value: mas ? mas.nombre : '—' },
+        { label: 'Unidades por tipo', value: unidades },
+      ]);
+      renderizarKpis($('#kpis-reportes'), [
+        { label: 'Facturación', value: facturado },
+        { label: 'Pedidos', value: pedidos },
+        { label: 'Ticket promedio', value: promedio },
+        { label: 'Más vendido', value: masReportes },
+      ]);
+    }).catch(function (error) {
+      if (version !== versionResumen || usuario !== usuarioActual) return;
+      var mensaje = 'No se pudieron cargar los indicadores: ' + (error.message || 'error');
+      $('#kpis').replaceChildren(elemento('p', mensaje, 'form-feedback is-error'));
+      $('#kpis-reportes').replaceChildren(elemento('p', mensaje, 'form-feedback is-error'));
     });
   }
 
@@ -653,88 +652,190 @@
 
   /* ------------------------------------------------------------- productos */
 
-  function cargarProductos() {
-    window.consultar(
-      `query Productos {
-        productos {
-          id
-          tipo
-          nombre
-          tamanio
-          gramosCafe
-          variedad {
-            nombre
-          }
-          precio
-        }
-      }`,
-      {},
-    )
-      .then(function (datos) {
-        var productos = datos.productos || [];
-        productosCache = {};
+  var TIPO_GRAPHQL_A_FORM = {
+    EXPRESO: 'espresso',
+    FILTRADO: 'filtrado',
+    PASTELERIA: 'pasteleria',
+  };
 
-        var cuerpo = crearTabla($('#tabla-productos'), [
-          { texto: '#' },
-          { texto: 'Nombre' },
-          { texto: 'Tipo' },
-          { texto: 'Origen' },
-          { texto: 'Precio', clase: 'num' },
-          { texto: 'Acciones' },
+  var TIPO_FORM_A_GRAPHQL = {
+    espresso: 'EXPRESO',
+    filtrado: 'FILTRADO',
+    pasteleria: 'PASTELERIA',
+  };
+
+  async function cargarProductos() {
+    var version = ++versionProductos;
+    var usuarioActual = usuario;
+    var cursor = null;
+    var ultimoId = 0;
+    var productos = [];
+
+    try {
+      while (true) {
+        var datos = await window.consultar(
+          `query ProductosAdmin($despuesId: ID, $limit: Int!) {
+            productosAdmin(despuesId: $despuesId, limit: $limit) {
+              id
+              nombre
+              tipo
+              variedad
+              tamanio
+              gramosCafe
+              precioBase
+              precioPorGramo
+              descripcion
+              precio
+            }
+          }`,
+          { despuesId: cursor, limit: 20 },
+        );
+        if (version !== versionProductos || usuario !== usuarioActual) return;
+        var pagina = datos.productosAdmin;
+        if (!Array.isArray(pagina) || pagina.length > 20) {
+          throw new Error('El listado de productos recibido no es válido.');
+        }
+        pagina.forEach(function (p) {
+          var id = p && Number(p.id);
+          if (
+            !p ||
+            typeof p.id !== 'string' ||
+            !/^[1-9]\d*$/.test(p.id) ||
+            !Number.isSafeInteger(id) ||
+            id > 2147483647 ||
+            id <= ultimoId ||
+            typeof p.nombre !== 'string' ||
+            typeof p.tipo !== 'string'
+          ) {
+            throw new Error('El listado de productos recibido no es válido.');
+          }
+          ultimoId = id;
+          productos.push(p);
+        });
+        if (pagina.length < 20) break;
+        cursor = String(ultimoId);
+      }
+
+      productosCache = {};
+
+      var cuerpo = crearTabla($('#tabla-productos'), [
+        { texto: '#' },
+        { texto: 'Nombre' },
+        { texto: 'Tipo' },
+        { texto: 'Origen' },
+        { texto: 'Precio', clase: 'num' },
+        { texto: 'Acciones' },
+      ]);
+
+      productos.forEach(function (p) {
+        productosCache[p.id] = p;
+
+        var fila = elemento('tr');
+        agregarCeldas(fila, [
+          { texto: p.id },
+          { texto: p.nombre },
+          { texto: p.tipo },
+          { texto: p.variedad || '—' },
+          { texto: money(p.precio), clase: 'num' },
         ]);
 
-        productos.forEach(function (p) {
-          productosCache[p.id] = p;
+        var acciones = elemento('td');
+        var botonEditar = elemento('button', 'Editar', 'link');
+        botonEditar.type = 'button';
+        botonEditar.setAttribute('data-editar', p.id);
+        acciones.appendChild(botonEditar);
 
-          var fila = elemento('tr');
-          agregarCeldas(fila, [
-            { texto: p.id },
-            { texto: p.nombre },
-            { texto: p.tipo },
-            { texto: p.variedad ? p.variedad.nombre : '—' },
-            { texto: money(p.precio), clase: 'num' },
-          ]);
+        acciones.appendChild(document.createTextNode(' '));
 
-          var acciones = elemento('td');
-          var boton = elemento('button', 'Borrar', 'link-danger');
-          boton.setAttribute('data-borrar', p.id);
-          acciones.appendChild(boton);
-          fila.appendChild(acciones);
-          cuerpo.appendChild(fila);
-        });
-      })
-      .catch(function (error) {
-        alert('No se pudieron cargar los productos: ' + (error.message || 'error'));
+        var botonBorrar = elemento('button', 'Borrar', 'link-danger');
+        botonBorrar.type = 'button';
+        botonBorrar.setAttribute('data-borrar', p.id);
+        acciones.appendChild(botonBorrar);
+
+        fila.appendChild(acciones);
+        cuerpo.appendChild(fila);
       });
+    } catch (error) {
+      if (version !== versionProductos || usuario !== usuarioActual) return;
+      feedback(
+        $('#producto-feedback'),
+        'No se pudieron cargar los productos: ' + (error.message || 'error'),
+        false,
+      );
+    }
+  }
+
+  function editarProducto(id) {
+    var p = productosCache[id];
+    if (!p) return;
+    $('#producto-id').value = p.id;
+    $('#p-nombre').value = p.nombre;
+    $('#p-tipo').value = TIPO_GRAPHQL_A_FORM[p.tipo] || 'espresso';
+    $('#p-variedad').value = p.variedad || '';
+    $('#p-tamano').value = p.tamanio || '';
+    $('#p-gramos').value = p.gramosCafe != null ? String(p.gramosCafe) : '';
+    $('#p-precio-base').value = p.precioBase != null ? String(p.precioBase) : '0';
+    $('#p-precio-gramo').value = p.precioPorGramo != null ? String(p.precioPorGramo) : '0';
+    $('#p-descripcion').value = p.descripcion != null ? String(p.descripcion) : '';
+  }
+
+  function manejarAccionProducto(evento) {
+    var botonEditar = evento.target.closest('[data-editar]');
+    if (botonEditar) {
+      editarProducto(botonEditar.getAttribute('data-editar'));
+      return;
+    }
+    borrarProducto(evento);
   }
 
   function guardarProducto(evento) {
     evento.preventDefault();
     var caja = $('#producto-feedback');
     var id = $('#producto-id').value;
+    var tipoForm = $('#p-tipo').value;
+    var tipoGraphql = TIPO_FORM_A_GRAPHQL[tipoForm] || tipoForm;
+    var gramosTexto = $('#p-gramos').value;
 
-    var cuerpo = {
+    var input = {
       nombre: $('#p-nombre').value,
-      tipo: $('#p-tipo').value,
+      tipo: tipoGraphql,
       variedad: $('#p-variedad').value || null,
-      tamano: $('#p-tamano').value || null,
-      gramos: $('#p-gramos').value ? Number($('#p-gramos').value) : null,
-      precio_base: Number($('#p-precio-base').value || 0),
-      precio_por_gramo: Number($('#p-precio-gramo').value || 0),
+      tamanio: $('#p-tamano').value || null,
+      gramosCafe: gramosTexto === '' ? null : Number(gramosTexto),
+      precioBase: $('#p-precio-base').value === '' ? '0.00' : $('#p-precio-base').value,
+      precioPorGramo: $('#p-precio-gramo').value === '' ? '0.00' : $('#p-precio-gramo').value,
       descripcion: $('#p-descripcion').value,
     };
 
-    var peticion = id ? putJSON('/admin/productos/' + id, cuerpo) : postJSON('/admin/productos', cuerpo);
+    var peticion = id
+      ? window.consultar(
+        `mutation ActualizarProductoAdmin($id: ID!, $input: DatosProductoAdminInput!) {
+          actualizarProductoAdmin(id: $id, input: $input) {
+            id
+          }
+        }`,
+        { id: id, input: input },
+      )
+      : window.consultar(
+        `mutation CrearProductoAdmin($input: DatosProductoAdminInput!) {
+          crearProductoAdmin(input: $input) {
+            id
+          }
+        }`,
+        { input: input },
+      );
 
-    peticion.then(function (resp) {
-      if (!resp.ok) {
-        feedback(caja, 'No se pudo guardar: ' + (resp.data.error || 'error desconocido'), false);
-        return;
+    peticion.then(function (datos) {
+      var guardado = id ? datos && datos.actualizarProductoAdmin : datos && datos.crearProductoAdmin;
+      if (!guardado || !guardado.id) {
+        throw new Error('El servidor no confirmó el guardado del producto.');
       }
       feedback(caja, 'Producto guardado correctamente.', true);
       $('#form-producto').reset();
       $('#producto-id').value = '';
       cargarProductos();
+    }).catch(function (error) {
+      feedback(caja, 'No se pudo guardar: ' + (error.message || 'error desconocido'), false);
     });
   }
 
@@ -744,9 +845,18 @@
     var id = btn.getAttribute('data-borrar');
     if (!confirm('¿Borrar el producto #' + id + '?')) return;
 
-    api('/admin/productos/' + id, { method: 'DELETE' }).then(function (resp) {
-      if (!resp.ok) alert('No se pudo borrar: ' + (resp.data.error || 'error'));
+    window.consultar(
+      `mutation DesactivarProductoAdmin($id: ID!) {
+        desactivarProductoAdmin(id: $id)
+      }`,
+      { id: id },
+    ).then(function (datos) {
+      if (!datos || datos.desactivarProductoAdmin !== true) {
+        throw new Error('El servidor no confirmó la baja del producto.');
+      }
       cargarProductos();
+    }).catch(function (error) {
+      alert('No se pudo borrar: ' + (error.message || 'error'));
     });
   }
 
@@ -770,7 +880,7 @@
 
     lector.onload = function () {
       var base64 = String(lector.result).split(',')[1] || '';
-      postJSON('/admin/imagenes', {
+      window.subirImagenAdmin({
         nombre: archivo.name,
         contenidoBase64: base64,
       }).then(function (resp) {
@@ -779,42 +889,65 @@
           return;
         }
         feedback(caja, 'Archivo subido a ' + resp.data.url, true);
+      }).catch(function (error) {
+        feedback(caja, 'No se pudo subir: ' + (error.message || 'error desconocido'), false);
       });
     };
 
+    lector.onerror = function () {
+      feedback(caja, 'No se pudo leer el archivo.', false);
+    };
     lector.readAsDataURL(archivo);
   }
 
   /* -------------------------------------------------------------- reportes */
-  function cargarReportes() {
-    api('/reportes/facturacion').then(function (f) {
-      api('/reportes/ticket-promedio').then(function (t) {
-        api('/reportes/mas-vendido').then(function (m) {
-          var mas = m.data.producto;
-          var kpis = [
-            { label: 'Facturación', value: money(f.data.facturado) },
-            { label: 'Pedidos', value: f.data.pedidos },
-            { label: 'Ticket promedio', value: money(t.data.promedio) },
-            { label: 'Más vendido', value: mas ? mas.nombre + ' (' + mas.unidades + ')' : '—' },
-          ];
-          renderizarKpis($('#kpis-reportes'), kpis);
-        });
-      });
-    });
-  }
-
-  function consultarVentas() {
+  async function consultarVentas() {
     var caja = $('#reporte-feedback');
     var variedad = $('#reporte-variedad').value;
+    var version = ++versionVentas;
+    var usuarioActual = usuario;
+    var cursor = null;
+    var ultimoId = 0;
+    var ventas = [];
+    var tabla = $('#tabla-ventas');
 
-    api('/reportes/ventas-por-variedad?variedad=' + encodeURIComponent(variedad)).then(function (resp) {
-      if (!resp.ok) {
-        feedback(caja, 'Error: ' + (resp.data.error || 'desconocido'), false);
-        $('#tabla-ventas').replaceChildren();
-        return;
+    caja.className = 'form-feedback';
+    caja.textContent = 'Consultando…';
+    tabla.replaceChildren();
+
+    try {
+      while (true) {
+        var datos = await window.consultar(
+          `query VentasVariedadAdmin($variedad: String!, $despuesProductoId: ID, $limit: Int!) {
+            ventasVariedadAdmin(variedad: $variedad, despuesProductoId: $despuesProductoId, limit: $limit) {
+              productoId variedad nombre unidades total
+            }
+          }`,
+          { variedad: variedad, despuesProductoId: cursor, limit: 20 },
+        );
+        if (version !== versionVentas || usuario !== usuarioActual) return;
+        var pagina = datos.ventasVariedadAdmin;
+        if (!Array.isArray(pagina) || pagina.length > 20) {
+          throw new Error('El reporte recibido no es válido.');
+        }
+        pagina.forEach(function (venta) {
+          var id = venta && Number(venta.productoId);
+          if (!venta || typeof venta.productoId !== 'string' ||
+              !/^[1-9]\d*$/.test(venta.productoId) || !Number.isSafeInteger(id) ||
+              id > 2147483647 || id <= ultimoId || venta.variedad !== variedad ||
+              typeof venta.nombre !== 'string') {
+            throw new Error('El reporte recibido no es válido.');
+          }
+          cantidadExacta(venta.unidades);
+          dineroExacto(venta.total);
+          ultimoId = id;
+          ventas.push(venta);
+        });
+        if (pagina.length < 20) break;
+        cursor = String(ultimoId);
       }
-      var ventas = resp.data.ventas || [];
-      var cuerpo = crearTabla($('#tabla-ventas'), [
+
+      var cuerpo = crearTabla(tabla, [
         { texto: 'Origen' }, { texto: 'Producto' },
         { texto: 'Unidades', clase: 'num' }, { texto: 'Total', clase: 'num' },
       ]);
@@ -822,12 +955,16 @@
         var fila = elemento('tr');
         agregarCeldas(fila, [
           { texto: v.variedad }, { texto: v.nombre },
-          { texto: v.unidades, clase: 'num' }, { texto: money(v.total), clase: 'num' },
+          { texto: v.unidades, clase: 'num' }, { texto: dineroExacto(v.total), clase: 'num' },
         ]);
         cuerpo.appendChild(fila);
       });
       feedback(caja, 'Consulta realizada.', true);
-    });
+    } catch (error) {
+      if (version !== versionVentas || usuario !== usuarioActual) return;
+      tabla.replaceChildren();
+      feedback(caja, 'Error: ' + (error.message || 'desconocido'), false);
+    }
   }
 
   /* -------------------------------------------------------------- usuarios */
@@ -924,21 +1061,30 @@
     evento.preventDefault();
 
     var caja = $('#password-feedback');
+    var campo = $('#nueva-password');
+    var nueva = campo.value;
+    var usuarioActual = usuario;
+    var boton = $('#form-password').querySelector('button[type="submit"]');
+    if (boton.disabled) return;
+    boton.disabled = true;
 
-    postJSON('/admin/cambiar-contrasena', {
-      nueva: $('#nueva-password').value,
-    }).then(function (resp) {
-      if (!resp.ok) {
-        feedback(
-          caja,
-          'No se pudo cambiar: ' + (resp.data.error || 'error desconocido'),
-          false,
-        );
-        return;
+    window.consultar(
+      `mutation CambiarMiContrasena($nueva: String!) {
+        cambiarMiContrasena(nueva: $nueva)
+      }`,
+      { nueva: nueva },
+    ).then(function (datos) {
+      if (usuario !== usuarioActual) return;
+      if (!datos || datos.cambiarMiContrasena !== true) {
+        throw new Error('El servidor no confirmó el cambio.');
       }
-
       feedback(caja, 'Contraseña actualizada.', true);
-      $('#nueva-password').value = '';
+      if (campo.value === nueva) campo.value = '';
+    }).catch(function (error) {
+      if (usuario !== usuarioActual) return;
+      feedback(caja, 'No se pudo cambiar: ' + (error.message || 'error desconocido'), false);
+    }).finally(function () {
+      boton.disabled = false;
     });
   }
   function probarConexion(evento) {
@@ -968,9 +1114,24 @@
 
   function verDiagnostico() {
     var salida = $('#salida-diagnostico');
+    var version = ++versionDiagnostico;
+    var usuarioActual = usuario;
     salida.textContent = 'Cargando…';
-    api('/_diagnostico').then(function (resp) {
-      salida.textContent = JSON.stringify(resp.data, null, 2);
+    window.consultar(
+      `query DiagnosticoAdmin {
+        diagnosticoAdmin { mensaje version }
+      }`,
+      {},
+    ).then(function (datos) {
+      if (version !== versionDiagnostico || usuario !== usuarioActual) return;
+      var diagnostico = datos.diagnosticoAdmin;
+      if (!diagnostico || typeof diagnostico.mensaje !== 'string' || typeof diagnostico.version !== 'string') {
+        throw new Error('El diagnóstico recibido no es válido.');
+      }
+      salida.textContent = JSON.stringify(diagnostico, null, 2);
+    }).catch(function (error) {
+      if (version !== versionDiagnostico || usuario !== usuarioActual) return;
+      salida.textContent = 'Error: ' + (error.message || 'No se pudo obtener el diagnóstico.');
     });
   }
 
@@ -1004,7 +1165,7 @@
     $('#cola-barra-lista').addEventListener('click', seleccionarPedidoColaBarra);
     $('#cola-barra-lista').addEventListener('click', cambiarEstadoColaBarra);
     $('#tabla-pedidos').addEventListener('change', cambiarEstado);
-    $('#tabla-productos').addEventListener('click', borrarProducto);
+    $('#tabla-productos').addEventListener('click', manejarAccionProducto);
     $('#form-producto').addEventListener('submit', guardarProducto);
     $('#btn-limpiar-producto').addEventListener('click', limpiarFormularioProducto);
     $('#form-upload').addEventListener('submit', subirArchivo);

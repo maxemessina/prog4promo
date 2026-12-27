@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { graphql, http, HttpResponse } from 'msw';
+import { graphql, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import {
     obtenerProductos,
@@ -56,7 +56,7 @@ describe('Integración del cliente GraphQL con MSW', () => {
         const tokensEnviados: Array<string | null> = [];
 
         server.use(
-            http.get('/api/csrf-token', () => HttpResponse.json({ token: tokenActual })),
+            graphqlApi.query('TokenCsrf', () => HttpResponse.json({ data: { tokenCsrf: tokenActual } })),
             graphqlApi.mutation('LoginMenuTP3', ({ request }) => {
                 const token = request.headers.get('X-CSRF-Token');
                 tokensEnviados.push(token);
@@ -150,9 +150,9 @@ describe('Integración del cliente GraphQL con MSW', () => {
         let tokenRecibido: string | null = null;
 
         server.use(
-            http.get('/api/csrf-token', () => {
+            graphqlApi.query('TokenCsrf', () => {
                 return HttpResponse.json({
-                    token: 'token-prueba',
+                    data: { tokenCsrf: 'token-prueba' },
                 });
             }),
 
@@ -264,9 +264,9 @@ describe('Integración del cliente GraphQL con MSW', () => {
     });
     it('CA-2: propaga errores GraphQL recibidos al crear un pedido', async () => {
         server.use(
-            http.get('/api/csrf-token', () => {
+            graphqlApi.query('TokenCsrf', () => {
                 return HttpResponse.json({
-                    token: 'token-prueba',
+                    data: { tokenCsrf: 'token-prueba' },
                 });
             }),
 
@@ -289,9 +289,9 @@ describe('Integración del cliente GraphQL con MSW', () => {
     });
     it('CA-2: propaga errores GraphQL recibidos al iniciar sesión', async () => {
         server.use(
-            http.get('/api/csrf-token', () => {
+            graphqlApi.query('TokenCsrf', () => {
                 return HttpResponse.json({
-                    token: 'token-prueba',
+                    data: { tokenCsrf: 'token-prueba' },
                 });
             }),
 

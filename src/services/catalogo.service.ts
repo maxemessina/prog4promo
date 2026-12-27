@@ -67,6 +67,21 @@ export async function listar(
     .filter((p) => precioMax === undefined || p.precio <= precioMax);
 }
 
+/** Lista productos activos paginados por ID ascendente para el panel admin. */
+export async function listarAdminPaginado(
+  despuesId: number,
+  limite: number,
+): Promise<Producto[]> {
+  const { rows } = await db.query<Producto>(
+    `SELECT * FROM productos
+     WHERE activo = true AND id > $1
+     ORDER BY id ASC
+     LIMIT $2`,
+    [despuesId, limite],
+  );
+  return rows;
+}
+
 /** Obtiene un producto activo por id. */
 export async function obtener(id: Id): Promise<ProductoConPrecio | null> {
   const { rows } = await db.query<Producto>(
@@ -89,11 +104,11 @@ export async function crear(datos: DatosProductoEntrada): Promise<Producto> {
       datos.nombre,
       datos.tipo,
       datos.variedad || null,
-      datos.tamano || null,
+      datos.tamano ?? null,
       datos.gramos ?? null,
       datos.precio_base ?? 0,
       datos.precio_por_gramo ?? 0,
-      datos.descripcion || '',
+      datos.descripcion ?? '',
     ],
   );
 
@@ -115,11 +130,11 @@ export async function actualizar(
       datos.nombre,
       datos.tipo,
       datos.variedad || null,
-      datos.tamano || null,
+      datos.tamano ?? null,
       datos.gramos ?? null,
       datos.precio_base ?? 0,
       datos.precio_por_gramo ?? 0,
-      datos.descripcion || '',
+      datos.descripcion ?? '',
       datos.activo !== false,
       id,
     ],

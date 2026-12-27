@@ -70,14 +70,17 @@ describe('Limites de listas GraphQL: casos de borde', () => {
       nombre: 'Barista de prueba',
       creado_en: new Date(),
     });
-    const csrf = await agente.get('/api/csrf-token');
+    const csrf = await agente.post('/graphql').send({ query: 'query TokenCsrf { tokenCsrf }' });
     expect(csrf.status).toBe(200);
-    const login = await agente.post('/api/auth/login').send({
-      username: 'barista_prueba',
-      password: 'correcta',
-      _csrf: csrf.body.token,
-    });
+    const login = await agente
+      .post('/graphql')
+      .set('X-CSRF-Token', csrf.body.data.tokenCsrf)
+      .send({
+        query: 'mutation Login($usuario: String!, $contrasena: String!) { login(usuario: $usuario, contrasena: $contrasena) { id } }',
+        variables: { usuario: 'barista_prueba', contrasena: 'correcta' },
+      });
     expect(login.status).toBe(200);
+    expect(login.body.errors).toBeUndefined();
   }
 
   it.each([null, 0, -1])(

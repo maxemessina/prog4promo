@@ -89,11 +89,13 @@ describe('Administración GraphQL: Query.usuarios', () => {
   });
 
   async function obtenerTokenCsrf(): Promise<string> {
-    const respuesta = await agente.get('/api/csrf-token');
+    const respuesta = await agente
+      .post('/graphql')
+      .send({ query: 'query TokenCsrf { tokenCsrf }' });
 
     expect(respuesta.status).toBe(200);
 
-    const token = respuesta.body.csrfToken ?? respuesta.body.token;
+    const token = respuesta.body.data?.tokenCsrf;
 
     expect(token).toEqual(expect.any(String));
 
